@@ -19,10 +19,10 @@ class DoctorTest(unittest.TestCase):
         self.write(root, ".aidev/framework.lock", """\
 schema_version: 1
 framework:
-  version: 0.1.0-rc.1
+  version: 0.1.0-rc.2
   commit: abc123
 """)
-        self.write(root, ".aidev/framework/VERSION", "0.1.0-rc.1\n")
+        self.write(root, ".aidev/framework/VERSION", "0.1.0-rc.2\n")
         self.write(root, ".aidev/project/profile.yml", """\
 paths:
   specs: .aidev/specs
@@ -33,7 +33,7 @@ paths:
 """)
         managed = """\
 Project instructions.
-<!-- aidev-managed:start version=0.1.0-rc.1 -->
+<!-- aidev-managed:start version=0.1.0-rc.2 -->
 Framework entry.
 <!-- aidev-managed:end -->
 """
@@ -95,14 +95,14 @@ source_revision: abc123
     def test_valid_closed_project_passes(self) -> None:
         result = self.run_doctor(self.make_project())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Summary: 0 failure(s)", result.stdout)
+        self.assertIn("結果：失敗0件", result.stdout)
 
     def test_missing_test_reference_fails(self) -> None:
         root = self.make_project()
         (root / "tests/feature_test.py").write_text("def test_feature():\n    pass\n", encoding="utf-8")
         result = self.run_doctor(root)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("ACs missing from test source: AC-F001-01", result.stdout)
+        self.assertIn("テストソースから参照されていないAC：AC-F001-01", result.stdout)
 
     def test_duplicate_ac_fails(self) -> None:
         root = self.make_project()
@@ -118,7 +118,7 @@ Duplicate ID.
 """)
         result = self.run_doctor(root)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("duplicate AC ID AC-F001-01", result.stdout)
+        self.assertIn("AC-ID AC-F001-01が重複しています", result.stdout)
 
 
 if __name__ == "__main__":

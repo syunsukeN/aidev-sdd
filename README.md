@@ -1,6 +1,8 @@
 # AI Development Framework
 
-CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.1` です。
+CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.2` です。
+
+人間が読む説明は日本語を基本にします。YAMLキー、ID、ファイル名、Skill名、コマンドなど、機械が安定して参照する名前は英語で固定します。
 
 ## 今回のゴール
 
@@ -21,7 +23,7 @@ CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡
 
 ここでいう「契約」とは、次の工程へ渡す入力、期待する出力、完了条件、問題があったときの戻り先です。モデルが「完了した」と言うこと自体は証拠にしません。
 
-## RC1が持つ責任
+## RC2が持つ責任
 
 - Feature Change Spec、Work Item、Closureの最小テンプレート
 - Planner、Implementer、Verifierという3つの役割契約
@@ -41,13 +43,13 @@ skills/        CodexとClaudeで共有する作業手順
 adapters/      各ツールから共通部分へ入る薄い接続
 distribution/ 手動導入する設定と管理ブロック
 scripts/       構造検査
-eval/          RC1の成功条件
+eval/          RC2の成功条件
 docs/          導入、更新、設計判断
 ```
 
 ## 導入
 
-RC1は自動インストーラーを持ちません。[手動導入手順](docs/installation.md)に従い、対象プロジェクトへ固定版をコピーします。既存の`AGENTS.md`と`CLAUDE.md`は置き換えず、専用の管理ブロックだけを追加します。
+RC2は自動インストーラーを持ちません。[手動導入手順](docs/installation.md)に従い、対象プロジェクトへ固定版をコピーします。既存の`AGENTS.md`と`CLAUDE.md`は置き換えず、専用の管理ブロックだけを追加します。
 
 導入後に実行します。
 
@@ -55,7 +57,7 @@ RC1は自動インストーラーを持ちません。[手動導入手順](docs/
 ./scripts/doctor /path/to/target-project
 ```
 
-更新は[更新手順](docs/update.md)、検証は[RC1チェックリスト](eval/rc1-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
+更新は[更新手順](docs/update.md)、検証は[RC2チェックリスト](eval/rc2-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
 
 ## Skillの配置
 
@@ -66,7 +68,7 @@ RC1は自動インストーラーを持ちません。[手動導入手順](docs/
 .claude/skills/  Claude用
 ```
 
-RC1では同期の単純さを検証するため、生成処理は導入しません。
+RC2では同期の単純さを検証するため、生成処理は導入しません。
 
 ## 公式仕様へのリンク
 
