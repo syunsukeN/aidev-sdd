@@ -5,6 +5,12 @@ feature_spec: FEATURE-001
 acceptance_criteria:
   - AC-F001-01
 status: planned
+result: not_run
+executed_by: replace-with-name
+executed_at: replace-with-iso8601
+source_revision: replace-with-commit-or-revision
+evidence:
+  - replace-with-evidence-reference
 ---
 
 # Verification Record: 確認内容へ置き換える
@@ -27,4 +33,7 @@ status: planned
 
 ## Result
 
-- 実行者、実行日時、対象revision、実際の結果。未実行なら`not_run`。
+- 実際の結果、観測内容、期待との差を書く。
+- 実行前はfrontmatterを`status: planned`、`result: not_run`のままにする。
+- 成功時だけ`status: completed`、`result: passed`へ更新し、実行者、実行日時、対象revision、証拠を具体値へ置き換える。
+- 失敗時は`status: completed`、`result: failed`とし、証拠を残して前工程へ戻す。

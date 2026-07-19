@@ -38,6 +38,8 @@ Spec、Project Profile、関係する既存挙動、公開インターフェー�
 
 自動化できない場合だけ、`.aidev/verification/`へAC-ID、理由、前提、手順、期待する証拠を持つVerification Recordを作ります。単に手動確認を選ぶことは認めません。
 
+Verification Recordの作成時は`status: planned`、`result: not_run`とします。実行後、成功した場合だけ`status: completed`、`result: passed`へ更新し、実行者、実行日時、対象revision、具体的な証拠を記録します。未実行または失敗した記録をACの完了証拠として扱いません。
+
 実装前に新しいテストを実行し、挙動が未実装であるため失敗することを記録します。セットアップ、構文、環境、無関係な失敗は有効な失敗と扱いません。
 
 本番コードを実装せず、既存コードへ合わせる目的で契約を変更しません。

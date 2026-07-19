@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 FRAMEWORK_DIRECTORIES = (
@@ -94,6 +95,30 @@ def nested_scalar(text: str, parent: str, child: str) -> str | None:
     return None
 
 
+def top_level_string_list(text: str, key: str) -> list[str]:
+    values: list[str] = []
+    in_list = False
+    for line in text.splitlines():
+        if line == f"{key}:":
+            in_list = True
+            continue
+        if in_list and line and not line.startswith((" ", "\t")):
+            break
+        if not in_list or not line.strip():
+            continue
+        match = re.match(r"^\s+-\s+(.+?)\s*$", line)
+        if not match:
+            raise InstallError(f"framework.lockの{key}が壊れています")
+        try:
+            value = json.loads(match.group(1))
+        except json.JSONDecodeError as error:
+            raise InstallError(f"framework.lockの{key}が壊れています") from error
+        if not isinstance(value, str):
+            raise InstallError(f"framework.lockの{key}には文字列だけを指定してください")
+        values.append(value)
+    return values
+
+
 def validate_managed_file(
     path: Path, canonical: str, expected_hash: str | None
 ) -> tuple[str, tuple[int, int] | None]:
@@ -129,13 +154,83 @@ def merge_managed_block(
 
 
 def source_commit(source: Path) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(source), "rev-parse", "HEAD"],
-        text=True,
-        capture_output=True,
-        check=False,
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--show-toplevel", "HEAD"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return "release-archive"
+    lines = result.stdout.splitlines()
+    if result.returncode != 0 or len(lines) != 2:
+        return "release-archive"
+    repository_root, commit = lines
+    if Path(repository_root).resolve() != source.resolve():
+        return "release-archive"
+    return commit
+
+
+def ignored_snapshot_path(path: Path) -> bool:
+    return any(part == "__pycache__" for part in path.parts) or path.name.endswith(
+        ".pyc"
+    ) or path.name == ".DS_Store"
+
+
+def managed_file_manifest(source: Path) -> list[str]:
+    files = {".aidev/framework/VERSION"}
+    for directory in FRAMEWORK_DIRECTORIES:
+        root = source / directory
+        for path in root.rglob("*"):
+            if path.is_file() and not ignored_snapshot_path(path.relative_to(root)):
+                files.add(f".aidev/framework/{path.relative_to(source).as_posix()}")
+
+    universal_skills = source / "skills" / "universal"
+    for path in universal_skills.rglob("*"):
+        if not path.is_file() or ignored_snapshot_path(path.relative_to(universal_skills)):
+            continue
+        relative = path.relative_to(universal_skills).as_posix()
+        files.add(f".agents/skills/{relative}")
+        files.add(f".claude/skills/{relative}")
+    return sorted(files)
+
+
+def validate_managed_path(value: str) -> None:
+    path = PurePosixPath(value)
+    allowed_prefixes = (
+        PurePosixPath(".aidev/framework"),
+        PurePosixPath(".agents/skills"),
+        PurePosixPath(".claude/skills"),
     )
-    return result.stdout.strip() if result.returncode == 0 else "release-archive"
+    if (
+        path.is_absolute()
+        or path.as_posix() != value
+        or ".." in path.parts
+        or not any(path.is_relative_to(prefix) for prefix in allowed_prefixes)
+    ):
+        raise InstallError(f"framework.lockに危険なmanaged_filesパスがあります：{value}")
+
+
+def remove_stale_managed_files(
+    target: Path, previous_files: set[str], current_files: set[str]
+) -> None:
+    boundaries = {
+        target / ".aidev" / "framework",
+        target / ".agents" / "skills",
+        target / ".claude" / "skills",
+    }
+    for relative in sorted(previous_files - current_files, reverse=True):
+        path = target / relative
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+        parent = path.parent
+        while parent not in boundaries and parent != target:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
 
 
 def copy_tree(source: Path, destination: Path) -> None:
@@ -150,8 +245,15 @@ def copy_tree(source: Path, destination: Path) -> None:
 
 
 def render_lock(
-    version: str, commit: str, installed_at: str, managed_hashes: dict[str, str]
+    version: str,
+    commit: str,
+    installed_at: str,
+    managed_hashes: dict[str, str],
+    managed_files: list[str],
 ) -> str:
+    rendered_files = "\n".join(
+        f"  - {json.dumps(path, ensure_ascii=False)}" for path in managed_files
+    )
     return f"""schema_version: 1
 framework:
   repository: aidev-sdd
@@ -162,6 +264,9 @@ framework:
 managed_blocks:
   AGENTS.md: {managed_hashes['AGENTS.md']}
   CLAUDE.md: {managed_hashes['CLAUDE.md']}
+
+managed_files:
+{rendered_files}
 """
 
 
@@ -176,6 +281,10 @@ def install(source: Path, target: Path) -> None:
     lock_path = target / ".aidev" / "framework.lock"
     old_lock = read_text(lock_path) if lock_path.is_file() else ""
     blocks = {name: canonical_block(source, name) for name in MANAGED_FILES}
+    previous_managed_files = set(top_level_string_list(old_lock, "managed_files"))
+    current_managed_files = set(managed_file_manifest(source))
+    for relative in previous_managed_files | current_managed_files:
+        validate_managed_path(relative)
 
     # すべての安全検査を、対象プロジェクトへ書き込む前に完了する。
     managed_inputs: dict[str, tuple[str, tuple[int, int] | None]] = {}
@@ -218,6 +327,8 @@ def install(source: Path, target: Path) -> None:
             if skill.is_dir():
                 copy_tree(skill, discovery_root / skill.name)
 
+    remove_stale_managed_files(target, previous_managed_files, current_managed_files)
+
     for name in MANAGED_FILES:
         original, block_range = managed_inputs[name]
         merged = merge_managed_block(original, block_range, blocks[name])
@@ -244,6 +355,7 @@ def install(source: Path, target: Path) -> None:
         commit,
         installed_at,
         {name: digest(blocks[name]) for name in MANAGED_FILES},
+        sorted(current_managed_files),
     )
     if not lock_path.is_file() or read_text(lock_path) != lock_text:
         lock_path.write_text(lock_text, encoding="utf-8")

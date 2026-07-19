@@ -129,8 +129,16 @@ Duplicate ID.
         self.write(root, ".aidev/verification/VERIFY-F001-01.md", """\
 ---
 id: VERIFY-F001-01
+feature_spec: FEATURE-001
 acceptance_criteria:
   - AC-F001-01
+status: completed
+result: passed
+executed_by: verifier@example.com
+executed_at: 2026-07-19T12:00:00+09:00
+source_revision: abc123
+evidence:
+  - evidence/manual-check.txt
 ---
 # Verification
 
@@ -141,6 +149,59 @@ External physical device behavior.
         result = self.run_doctor(root)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Verification Record 1件", result.stdout)
+
+    def test_planned_verification_record_does_not_cover_ac(self) -> None:
+        root = self.make_project()
+        (root / "tests/feature_test.py").unlink()
+        self.write(root, ".aidev/verification/VERIFY-F001-01.md", """\
+---
+id: VERIFY-F001-01
+feature_spec: FEATURE-001
+acceptance_criteria:
+  - AC-F001-01
+status: planned
+result: not_run
+executed_by: replace-with-name
+executed_at: replace-with-iso8601
+source_revision: replace-with-commit-or-revision
+evidence:
+  - replace-with-evidence-reference
+---
+# Verification
+""")
+
+        result = self.run_doctor(root)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("statusがcompletedではありません", result.stdout)
+        self.assertIn("resultがpassedではありません", result.stdout)
+        self.assertIn("参照されていないAC：AC-F001-01", result.stdout)
+
+    def test_ac_mention_outside_verification_frontmatter_does_not_cover_ac(self) -> None:
+        root = self.make_project()
+        (root / "tests/feature_test.py").unlink()
+        self.write(root, ".aidev/verification/VERIFY-F001-01.md", """\
+---
+id: VERIFY-F001-01
+feature_spec: FEATURE-001
+status: completed
+result: passed
+executed_by: verifier@example.com
+executed_at: 2026-07-19T12:00:00+09:00
+source_revision: abc123
+evidence:
+  - evidence/manual-check.txt
+---
+# Verification
+
+The prose mentions AC-F001-01 but frontmatter does not assign it.
+""")
+
+        result = self.run_doctor(root)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("acceptance_criteriaがありません", result.stdout)
+        self.assertIn("参照されていないAC：AC-F001-01", result.stdout)
 
 
 if __name__ == "__main__":

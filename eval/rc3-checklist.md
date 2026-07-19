@@ -19,7 +19,7 @@
 - [ ] 全ACを少なくとも1つのWork Itemへ割り当てた。
 - [ ] 自動化可能なACには、実装前に意図した理由で失敗するテストがある。
 - [ ] 自動化できないACには、理由と再現可能な手順を持つ`.aidev/verification/`の記録がある。
-- [ ] 全ACがテストまたはVerification Recordから参照されている。
+- [ ] 全ACがテスト、または完了・成功状態と具体的な実行証拠を持つVerification Recordから参照されている。
 - [ ] 実装後にProject Profileの機械検査が成功した。
 - [ ] `change_gate`と人間レビューの証拠をTask Closure Noteへ記録した。
 - [ ] Closure後に`doctor`が成功した。
