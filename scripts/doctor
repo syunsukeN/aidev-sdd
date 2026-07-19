@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -70,6 +71,7 @@ class Doctor:
         lock_text = read_text(lock_path) if lock_path else ""
         self.check_managed_file("AGENTS.md", lock_version, lock_text)
         self.check_managed_file("CLAUDE.md", lock_version, lock_text)
+        self.check_managed_files(lock_text)
         self.check_skill_installation()
 
         if installation_only:
@@ -87,7 +89,7 @@ class Doctor:
         self.compare_ac_sets(all_acs, assigned_acs, "Work Item")
 
         test_acs = self.read_test_references(test_dirs)
-        verification_acs = self.read_verification_references(verification_dir)
+        verification_acs = self.read_verification_references(verification_dir, specs)
         source = "テストまたはVerification Record" if verification_acs else "テストソース"
         self.compare_ac_sets(all_acs, test_acs | verification_acs, source)
 
@@ -123,6 +125,41 @@ class Doctor:
                 self.fail(f"{discovery}に不足しているSkillがあります：{', '.join(missing)}")
             else:
                 self.pass_(f"{discovery}にUniversal Skill {len(skill_names)}件があります")
+
+    def check_managed_files(self, lock_text: str) -> None:
+        try:
+            managed_files = set(top_level_string_list(lock_text, "managed_files"))
+        except ValueError as error:
+            self.fail(str(error))
+            return
+        if not managed_files:
+            self.warn("framework.lockにmanaged_filesがなく、固定スナップショットを検査できません")
+            return
+
+        missing = sorted(
+            relative for relative in managed_files if not (self.root / relative).is_file()
+        )
+        if missing:
+            self.fail(f"導入済みスナップショットに不足ファイルがあります：{', '.join(missing)}")
+
+        framework_root = self.root / ".aidev" / "framework"
+        expected_framework = {
+            relative
+            for relative in managed_files
+            if relative.startswith(".aidev/framework/")
+        }
+        actual_framework = {
+            path.relative_to(self.root).as_posix()
+            for path in framework_root.rglob("*")
+            if path.is_file() and not ignored_snapshot_path(path.relative_to(framework_root))
+        } if framework_root.is_dir() else set()
+        unexpected = sorted(actual_framework - expected_framework)
+        if unexpected:
+            self.fail(
+                f"導入済みスナップショットに管理外ファイルがあります：{', '.join(unexpected)}"
+            )
+        if not missing and not unexpected:
+            self.pass_(f"managed_files {len(managed_files)}件が固定スナップショットと一致します")
 
     def check_managed_file(
         self, name: str, lock_version: str | None, lock_text: str
@@ -259,15 +296,63 @@ class Doctor:
             self.pass_(f"AC参照を探すためテストファイル{files_read}件を確認しました")
         return found
 
-    def read_verification_references(self, directory: Path) -> set[str]:
+    def read_verification_references(
+        self, directory: Path, specs: dict[str, Path]
+    ) -> set[str]:
         if not directory.is_dir():
             return set()
         found: set[str] = set()
         files = sorted(directory.glob("*.md"))
+        record_ids: set[str] = set()
         for path in files:
-            found.update(AC_RE.findall(read_text(path)))
+            metadata = frontmatter(read_text(path))
+            display = relative_to_root(path, self.root)
+            record_id = scalar(metadata.get("id"))
+            feature_id = scalar(metadata.get("feature_spec"))
+            acceptance_criteria = string_list(metadata.get("acceptance_criteria"))
+            status = scalar(metadata.get("status"))
+            result = scalar(metadata.get("result"))
+
+            valid = True
+            if not record_id:
+                self.fail(f"{display}のfrontmatterにidがありません")
+                valid = False
+            elif record_id in record_ids:
+                self.fail(f"Verification Record ID {record_id}が重複しています")
+                valid = False
+            else:
+                record_ids.add(record_id)
+            if not feature_id or feature_id not in specs:
+                self.fail(
+                    f"{display}が不明なFeature Spec {feature_id or '(未設定)'}を参照しています"
+                )
+                valid = False
+            if not acceptance_criteria:
+                self.fail(f"{display}にacceptance_criteriaがありません")
+                valid = False
+            if status != "completed":
+                self.fail(f"{display}のstatusがcompletedではありません：{status or '(未設定)'}")
+                valid = False
+            if result != "passed":
+                self.fail(f"{display}のresultがpassedではありません：{result or '(未設定)'}")
+                valid = False
+
+            for field in ("executed_by", "executed_at", "source_revision"):
+                value = scalar(metadata.get(field))
+                if not concrete_value(value):
+                    self.fail(f"{display}に具体的な{field}がありません")
+                    valid = False
+            evidence = string_list(metadata.get("evidence"))
+            if not evidence or any(not concrete_value(item) for item in evidence):
+                self.fail(f"{display}に具体的なevidenceがありません")
+                valid = False
+
+            if valid:
+                found.update(acceptance_criteria)
         if files:
-            self.pass_(f"Verification Record {len(files)}件のAC参照を確認しました")
+            self.pass_(
+                f"Verification Record {len(files)}件を検査し、完了済みAC参照{len(found)}件を確認しました"
+            )
         return found
 
     def compare_ac_sets(self, expected: dict[str, Path], actual: set[str], source: str) -> None:
@@ -338,6 +423,15 @@ def string_list(value: object) -> list[str]:
     return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
+def concrete_value(value: str | None) -> bool:
+    if not value:
+        return False
+    normalized = value.strip().lower()
+    return normalized not in {"none", "not_run", "planned"} and not normalized.startswith(
+        "replace-"
+    )
+
+
 def frontmatter(text: str) -> dict[str, object]:
     if not text.startswith("---\n"):
         return {}
@@ -385,6 +479,36 @@ def nested_scalar(text: str, parent: str, child: str) -> str | None:
             if match:
                 return unquote(match.group(1))
     return None
+
+
+def top_level_string_list(text: str, key: str) -> list[str]:
+    values: list[str] = []
+    in_list = False
+    for line in text.splitlines():
+        if line == f"{key}:":
+            in_list = True
+            continue
+        if in_list and line and not line.startswith((" ", "\t")):
+            break
+        if not in_list or not line.strip():
+            continue
+        match = re.match(r"^\s+-\s+(.+?)\s*$", line)
+        if not match:
+            raise ValueError(f"framework.lockの{key}が壊れています")
+        try:
+            value = json.loads(match.group(1))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"framework.lockの{key}が壊れています") from error
+        if not isinstance(value, str):
+            raise ValueError(f"framework.lockの{key}には文字列だけを指定してください")
+        values.append(value)
+    return values
+
+
+def ignored_snapshot_path(path: Path) -> bool:
+    return any(part == "__pycache__" for part in path.parts) or path.name.endswith(
+        ".pyc"
+    ) or path.name == ".DS_Store"
 
 
 def profile_paths(text: str) -> dict[str, object]:

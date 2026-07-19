@@ -100,6 +100,7 @@ Verifierの`acceptance_test`を新しいセッションで実行します。
 - 自動化するACでは、新しいテストが実装前に失敗する。
 - 失敗理由が未実装の挙動であり、構文、環境、セットアップ不良ではない。
 - 自動化しないACでは、その理由と人間が再現できる証拠取得手順がある。
+- 自動化しないACの実行後は、Verification Recordが`status: completed`、`result: passed`となり、実行者、実行日時、対象revision、具体的な証拠を持つ。`planned`、`not_run`、`failed`は完了証拠として扱わない。
 
 契約が誤っていればSpec、検証境界が誤っていればWork Item、失敗方法が誤っていればテストへ戻ります。
 
