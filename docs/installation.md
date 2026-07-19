@@ -1,4 +1,4 @@
-# AIDev SDD RC4の導入
+# AIDev SDD RC4.1の導入
 
 ## ゴール
 

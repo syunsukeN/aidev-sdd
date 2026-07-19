@@ -1,4 +1,4 @@
-# AIDev SDD RC4設計ログ
+# AIDev SDD RC4.1設計ログ
 
 成功したデモを証明と勘違いしないように、決定事項と未検証の前提を分けて記録します。
 
@@ -14,7 +14,7 @@
 - 固定スナップショットとlockを対象プロジェクトへ導入し、フレームワークとアプリのGit履歴を分ける。
 - 既存`AGENTS.md`と`CLAUDE.md`はプロジェクト所有とし、マーカー内だけをフレームワークが管理する。
 - Canonical Skillを1つの正本とし、CodexとClaudeの発見場所へコピーする。
-- doctorは構造と参照を検査し、意味の正しさは判定しない。
+- doctorは構造、参照、機械判定できる未確定状態を検査する。プロダクト判断そのものの正しさは判定しない。
 - 人間向け文章は日本語を基本にし、機械参照するYAMLキー、ID、パス、Skill名、コマンドは英語で固定する。
 - Feature Change Specは`existing`、`hybrid`、`reconstructed`のSpecification Basisを明示する。
 - 初回調査結果を提示してから質問し、人間の回答後は影響を判定して必要な場合だけ差分再調査する。
@@ -26,6 +26,9 @@
 - Feature Changeは`discovery`、`ready_for_approval`、`approved`を持ち、承認対象をSHA-256で固定する。
 - Project Profileに仕様ソースと判断者を置き、AI自身の承認を人間承認として扱わない。
 - 製品名を`AIDev SDD`へ統一する。
+- schema version 2の厳格検査はframework versionではなく各Specの`schema_version`を基準にする。
+- `validate`は成功時に`ready_for_approval`へ状態変更する現行の小さいCLI設計を維持し、副作用をhelpとREADMEへ明記する。
+- `approved_by`は承認記録であり本人認証ではない。認証済み証拠との連携は将来の拡張とする。
 
 ## RC2から引き続き却下した選択肢
 
@@ -74,3 +77,4 @@
 - RC3 Installerは導入ファイル一覧をlockへ記録し、新版で廃止された管理ファイルだけを削除する。固定スナップショットとプロジェクト独自Skillを区別するためである。
 - Verification Recordは参照だけでなく、完了・成功状態と具体的な実行証拠を持つ場合だけDoctorのACカバレッジへ含める。
 - `0.1.0-rc.4`：薄いCLI、状態と人間承認、影響ベースのSpecification Loop、RC4 Doctor検査を追加し、名称をAIDev SDDへ統一。
+- `0.1.0-rc.4.1`：placeholder、Specification Loop整合性、未解決質問、検証計画、仕様ソースをCLIとDoctorの共有Gateで厳格化。
