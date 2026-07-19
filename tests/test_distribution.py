@@ -39,6 +39,9 @@ class DistributionTest(unittest.TestCase):
             self.assertTrue((directory / "SKILL.md").is_file(), directory.name)
             self.assertTrue((directory / "agents/openai.yaml").is_file(), directory.name)
 
+        self.assertTrue((ROOT / "scripts/aidev").is_file())
+        self.assertTrue((ROOT / "scripts/aidev").stat().st_mode & 0o111)
+
 
 if __name__ == "__main__":
     unittest.main()

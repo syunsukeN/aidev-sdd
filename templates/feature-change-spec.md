@@ -1,10 +1,13 @@
 ---
-schema_version: 1
+schema_version: 2
 id: FEATURE-001
 title: 変更内容を表すタイトルへ置き換える
-status: draft
+status: discovery
 risk_level: medium
 specification_basis: hybrid
+approved_by: null
+approved_at: null
+approved_revision: null
 ---
 
 # Feature Change: タイトルへ置き換える
@@ -19,7 +22,7 @@ specification_basis: hybrid
 
 ## Specification Basis
 
-`existing`、`hybrid`、`reconstructed`のいずれかを選び、選択理由と根拠を書く。
+`existing`、`hybrid`、`reconstructed`のいずれかを選び、Project Profileの`specification_sources`を使って選択理由と根拠を書く。
 
 - `existing`：信頼できる現行仕様があり、それを変更の基準にできる。
 - `hybrid`：現行仕様はあるが、実装や運用上の挙動から補う必要がある。
@@ -33,7 +36,7 @@ specification_basis: hybrid
 
 この変更後に期待する挙動を書きます。Observed Behaviorとの差が分かるようにします。
 
-## Evidence and Reasoning
+## Evidence Classification
 
 ### Facts
 
@@ -41,7 +44,7 @@ specification_basis: hybrid
 
 ### Decisions
 
-- 人間または権限を持つ判断者が決めた内容と理由
+- Project Profileの判断者が決めた内容と理由
 
 ### Assumptions
 
@@ -49,10 +52,12 @@ specification_basis: hybrid
 
 ## Specification Loop
 
-| 回 | 契機 | 調査範囲 | 新しい証拠 | Specへの影響 |
-|---|---|---|---|---|
-| 1 | 初回要求 | 関連する仕様、実装、テスト、履歴 | 確認した事実 | 質問または暫定差分 |
-| 2 | 回答後の再調査 | 回答が影響する範囲 | 追加で確認した事実 | 更新した差分 |
+| iteration | trigger | findings | answer_impact | re_investigation_required | result |
+|---|---|---|---|---|---|
+| 1 | initial_request | 初回調査結果 | pending | pending | 質問または暫定差分 |
+| 2 | human_answer | 回答内容 | `none`、`localized`、`material` | `yes`または`no` | 理由または再調査差分 |
+
+回答ごとに影響を判定します。`answer_impact: none`なら、理由を記録して`re_investigation_required: no`とします。`localized`または`material`なら`yes`とし、影響する仕様、実装、テストだけを再調査します。
 
 ## Scope
 
@@ -62,15 +67,11 @@ specification_basis: hybrid
 
 - 今回は含めない挙動
 
-## Decisions
-
-- 決定内容と短い理由
-
 ## Open Questions
 
-| 質問 | 分類 | 判断者 | 解決内容 |
+| question | classification | decision_maker | resolution |
 |---|---|---|---|
-| 解決するか行を削除する | `blocking`、`non_blocking`、`deferred` | 人間または役割 | 決定、仮定、先送り先 |
+| 解決するか行を削除する | `blocking`、`non_blocking`、`deferred` | Project Profileの判断者 | 決定、仮定、先送り先 |
 
 ## Requirements
 
@@ -87,7 +88,7 @@ specification_basis: hybrid
 ## Verification Strategy
 
 | AC ID | 検証方法 | 証拠の保存先 | 補足 |
-|---|---|---|
+|---|---|---|---|
 | AC-F001-01 | 自動テスト、または自動化できない理由を伴う手動確認 | テストパス、または`.aidev/verification/`配下の記録 | この方法を選ぶ理由 |
 
 ## Risk Summary

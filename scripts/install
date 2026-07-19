@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI Development Frameworkの固定スナップショットを安全に導入する。"""
+"""AIDev SDDの固定スナップショットを安全に導入する。"""
 
 from __future__ import annotations
 
@@ -360,12 +360,12 @@ def install(source: Path, target: Path) -> None:
     if not lock_path.is_file() or read_text(lock_path) != lock_text:
         lock_path.write_text(lock_text, encoding="utf-8")
 
-    print(f"AI Development Framework {version}を{target}へ導入しました")
+    print(f"AIDev SDD {version}を{target}へ導入しました")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="既存のプロジェクト指示を保ったままAI Development Frameworkを導入します。"
+        description="既存のプロジェクト指示を保ったままAIDev SDDを導入します。"
     )
     parser.add_argument("project", nargs="?", default=".", help="対象プロジェクトのルート")
     args = parser.parse_args()

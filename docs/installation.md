@@ -1,4 +1,4 @@
-# RC3の導入
+# AIDev SDD RC4の導入
 
 ## ゴール
 
@@ -24,6 +24,10 @@ Installerは次を行います。
 7. Spec、Work Item、Closure、Verification Record、Learning Candidate用ディレクトリを用意する。
 
 同じ固定版で再実行しても、管理ファイルとlockの内容は変わりません。
+
+## Project Profile
+
+導入後に`.aidev/project/profile.yml`の`specification_sources`へ、現行仕様の根拠として調査するパスを指定します。`decision_makers`にはFeature Changeを承認できる人間の識別子を指定します。`aidev approve --by`はこの一覧にない値を拒否します。
 
 ## 安全停止
 
@@ -58,4 +62,4 @@ target-project/
 └── CLAUDE.md
 ```
 
-`check-installation`は版、lock、管理ブロック、管理ファイル一覧、Skill配置を検査します。固定スナップショット内の不足ファイルと管理外ファイルも失敗として扱います。Feature Spec、Work Item、テスト、Closureは要求しないため、導入直後に使用できます。完了済みFeature Changeの参照関係は`doctor`で検査します。
+`check-installation`は版、lock、管理ブロック、管理ファイル一覧、Skill配置を検査します。固定スナップショット内の不足ファイルと管理外ファイルも失敗として扱います。Feature Spec、Work Item、テスト、Closureは要求しないため、導入直後に使用できます。Project Profileの`specification_sources`と`decision_makers`をプロジェクトに合わせた後、Feature Changeは`scripts/aidev`、完了済み成果物の参照関係は`doctor`で検査します。

@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""AIDev SDDのFeature Change入口を提供する薄いCLI。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+FEATURE_ID_RE = re.compile(r"^FEATURE-[A-Z0-9]+$")
+REQ_HEADING_RE = re.compile(r"^###\s+REQ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b", re.MULTILINE)
+AC_HEADING_RE = re.compile(r"^###\s+AC-[A-Z0-9]+(?:-[A-Z0-9]+)+\b", re.MULTILINE)
+ALLOWED_BASES = {"existing", "hybrid", "reconstructed"}
+ALLOWED_STATES = {"discovery", "ready_for_approval", "approved"}
+REQUIRED_SECTIONS = (
+    "Background",
+    "Objective",
+    "Specification Basis",
+    "Observed Behavior",
+    "Expected Behavior",
+    "Evidence Classification",
+    "Specification Loop",
+    "Scope",
+    "Out of Scope",
+    "Open Questions",
+    "Requirements",
+    "Acceptance Criteria",
+    "Verification Strategy",
+    "Risk Summary",
+)
+REVISION_EXCLUDED_KEYS = {"status", "approved_by", "approved_at", "approved_revision"}
+
+
+class CLIError(RuntimeError):
+    """利用者が修正できるCLIエラー。"""
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def frontmatter_bounds(text: str) -> tuple[int, int]:
+    if not text.startswith("---\n"):
+        raise CLIError("frontmatterがありません")
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        raise CLIError("frontmatterの終端がありません")
+    return 4, end
+
+
+def frontmatter(text: str) -> dict[str, str]:
+    start, end = frontmatter_bounds(text)
+    result: dict[str, str] = {}
+    for line in text[start:end].splitlines():
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*?)\s*$", line)
+        if match:
+            key, value = match.groups()
+            result[key] = value.strip("\"'")
+    return result
+
+
+def metadata_value(metadata: dict[str, str], key: str) -> str | None:
+    value = metadata.get(key)
+    return None if value in (None, "", "null", "~") else value
+
+
+def replace_metadata(text: str, updates: dict[str, str]) -> str:
+    start, end = frontmatter_bounds(text)
+    lines = text[start:end].splitlines()
+    remaining = dict(updates)
+    output: list[str] = []
+    for line in lines:
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):", line)
+        if match and match.group(1) in remaining:
+            key = match.group(1)
+            output.append(f"{key}: {remaining.pop(key)}")
+        else:
+            output.append(line)
+    output.extend(f"{key}: {value}" for key, value in remaining.items())
+    return text[:start] + "\n".join(output) + text[end:]
+
+
+def specification_revision(text: str) -> str:
+    start, end = frontmatter_bounds(text)
+    stable_lines = []
+    for line in text[start:end].splitlines():
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):", line)
+        if match and match.group(1) in REVISION_EXCLUDED_KEYS:
+            continue
+        stable_lines.append(line.rstrip())
+    stable = "\n".join(stable_lines) + text[end + len("\n---\n") :]
+    return "sha256:" + hashlib.sha256(stable.encode("utf-8")).hexdigest()
+
+
+def top_level_string_list(text: str, key: str) -> list[str]:
+    values: list[str] = []
+    in_list = False
+    for line in text.splitlines():
+        if line == f"{key}:":
+            in_list = True
+            continue
+        if in_list and line and not line.startswith((" ", "\t")):
+            break
+        if in_list:
+            match = re.match(r"^\s+-\s+(.+?)\s*$", line)
+            if match:
+                values.append(match.group(1).strip("\"'"))
+    return values
+
+
+def profile_path(root: Path) -> Path:
+    return root / ".aidev" / "project" / "profile.yml"
+
+
+def load_profile(root: Path) -> str:
+    path = profile_path(root)
+    if not path.is_file():
+        raise CLIError(f"Project Profileがありません：{path}")
+    return read_text(path)
+
+
+def nested_path(text: str, parent: str, child: str, default: str) -> str:
+    in_parent = False
+    for line in text.splitlines():
+        if line == f"{parent}:":
+            in_parent = True
+            continue
+        if in_parent and line and not line.startswith((" ", "\t")):
+            break
+        if in_parent:
+            match = re.match(rf"^\s+{re.escape(child)}:\s*(.+?)\s*$", line)
+            if match:
+                return match.group(1).strip("\"'")
+    return default
+
+
+def specs_directory(root: Path, profile: str) -> Path:
+    return root / nested_path(profile, "paths", "specs", ".aidev/specs")
+
+
+def spec_path(root: Path, profile: str, feature_id: str) -> Path:
+    return specs_directory(root, profile) / f"{feature_id}.md"
+
+
+def validate_spec(text: str, decision_makers: set[str]) -> list[str]:
+    errors: list[str] = []
+    try:
+        metadata = frontmatter(text)
+    except CLIError as error:
+        return [str(error)]
+
+    if metadata_value(metadata, "schema_version") != "2":
+        errors.append("schema_versionは2である必要があります")
+    if not metadata_value(metadata, "id"):
+        errors.append("idがありません")
+    if not metadata_value(metadata, "title"):
+        errors.append("titleがありません")
+    state = metadata_value(metadata, "status")
+    if state not in ALLOWED_STATES:
+        errors.append("statusがRC4の状態ではありません")
+    basis = metadata_value(metadata, "specification_basis")
+    if basis not in ALLOWED_BASES:
+        errors.append("specification_basisが不正です")
+
+    headings = re.findall(r"^##\s+(.+?)\s*$", text, re.MULTILINE)
+    for section in REQUIRED_SECTIONS:
+        if headings.count(section) != 1:
+            errors.append(f"{section}セクションは1つ必要です")
+    if "Decisions" in headings:
+        errors.append("重複するDecisionsセクションをEvidence Classificationへ統合してください")
+    if not REQ_HEADING_RE.search(text):
+        errors.append("Requirement見出しがありません")
+    if not AC_HEADING_RE.search(text):
+        errors.append("Acceptance Criteria見出しがありません")
+
+    loop = markdown_section(text, "Specification Loop")
+    for field in ("answer_impact", "re_investigation_required"):
+        if field not in loop:
+            errors.append(f"Specification Loopに{field}がありません")
+
+    if state == "approved":
+        approved_by = metadata_value(metadata, "approved_by")
+        approved_at = metadata_value(metadata, "approved_at")
+        approved_revision = metadata_value(metadata, "approved_revision")
+        if not approved_by:
+            errors.append("approved_byがありません")
+        elif decision_makers and approved_by not in decision_makers:
+            errors.append(f"approved_by {approved_by}はProject Profileの判断者ではありません")
+        if not approved_at:
+            errors.append("approved_atがありません")
+        elif not valid_timestamp(approved_at):
+            errors.append("approved_atはタイムゾーン付きISO 8601である必要があります")
+        if not approved_revision:
+            errors.append("approved_revisionがありません")
+        elif approved_revision != specification_revision(text):
+            errors.append("approved_revisionが現在のSpec内容と一致しません")
+    return errors
+
+
+def valid_timestamp(value: str) -> bool:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None
+
+
+def markdown_section(text: str, heading: str) -> str:
+    match = re.search(
+        rf"^##\s+{re.escape(heading)}\s*$\n(.*?)(?=^##\s+|\Z)",
+        text,
+        re.MULTILINE | re.DOTALL,
+    )
+    return match.group(1) if match else ""
+
+
+def render_spec(feature_id: str, title: str, intent: str, basis: str) -> str:
+    suffix = feature_id.removeprefix("FEATURE-")
+    return f"""---
+schema_version: 2
+id: {feature_id}
+title: {title}
+status: discovery
+risk_level: medium
+specification_basis: {basis}
+approved_by: null
+approved_at: null
+approved_revision: null
+---
+
+# Feature Change: {title}
+
+## Background
+
+{intent}
+
+## Objective
+
+{intent}
+
+## Specification Basis
+
+- basis: `{basis}`
+- rationale: 調査結果を記録する。
+- sources: Project Profileの`specification_sources`を参照する。
+
+## Observed Behavior
+
+- 未調査。確認済みの事実と証拠へ置き換える。
+
+## Expected Behavior
+
+- {intent}
+
+## Evidence Classification
+
+### Facts
+
+- 初回調査で確認した事実を記録する。
+
+### Decisions
+
+- 人間の判断と理由を記録する。
+
+### Assumptions
+
+- 未確認の仮定、影響、解消方法を記録する。
+
+## Specification Loop
+
+| iteration | trigger | findings | answer_impact | re_investigation_required | result |
+|---|---|---|---|---|---|
+| 1 | initial_request | 初回調査結果 | pending | pending | 質問と暫定差分 |
+
+回答後は`answer_impact`を`none`、`localized`、`material`から選ぶ。`none`なら理由を記録して再調査を省略し、それ以外は影響範囲を再調査して差分を記録する。
+
+## Scope
+
+- {intent}
+
+## Out of Scope
+
+- 明示的に合意していない挙動
+
+## Open Questions
+
+| question | classification | decision_maker | resolution |
+|---|---|---|---|
+
+## Requirements
+
+### REQ-F{suffix}-01
+
+{intent}
+
+## Acceptance Criteria
+
+### AC-F{suffix}-01
+
+{intent}ことを外部から確認できる。
+
+## Verification Strategy
+
+| AC ID | method | evidence | rationale |
+|---|---|---|---|
+| AC-F{suffix}-01 | automated or verification record | replace-with-path | 自動化可能性を先に評価する |
+
+## Risk Summary
+
+- 誤った場合の影響と、認可、データ、互換性、性能、復旧の注意を記録する。
+"""
+
+
+def command_change(args: argparse.Namespace, root: Path, profile: str) -> int:
+    if not FEATURE_ID_RE.fullmatch(args.feature_id):
+        raise CLIError("Feature IDはFEATURE-<英大文字または数字>形式にしてください")
+    if args.basis not in ALLOWED_BASES:
+        raise CLIError("basisはexisting、hybrid、reconstructedのいずれかです")
+    if not top_level_string_list(profile, "specification_sources"):
+        raise CLIError("Project Profileにspecification_sourcesがありません")
+    path = spec_path(root, profile, args.feature_id)
+    if path.exists():
+        raise CLIError(f"Feature Changeは既に存在します：{path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        render_spec(args.feature_id, args.title, args.intent, args.basis), encoding="utf-8"
+    )
+    print(f"created\t{args.feature_id}\tdiscovery\t{path}")
+    return 0
+
+
+def selected_specs(root: Path, profile: str, feature_id: str | None) -> list[Path]:
+    if feature_id:
+        path = spec_path(root, profile, feature_id)
+        if not path.is_file():
+            raise CLIError(f"Feature Changeがありません：{path}")
+        return [path]
+    directory = specs_directory(root, profile)
+    return sorted(directory.glob("*.md")) if directory.is_dir() else []
+
+
+def command_status(args: argparse.Namespace, root: Path, profile: str) -> int:
+    paths = selected_specs(root, profile, args.feature_id)
+    if not paths:
+        print("Feature Changeはありません")
+        return 0
+    for path in paths:
+        text = read_text(path)
+        metadata = frontmatter(text)
+        state = metadata_value(metadata, "status") or "invalid"
+        revision = metadata_value(metadata, "approved_revision") or "-"
+        if state == "approved" and revision != specification_revision(text):
+            state = "approved:revision_mismatch"
+        print(
+            f"{metadata_value(metadata, 'id') or path.stem}\t"
+            f"{state}\t{revision}"
+        )
+    return 0
+
+
+def command_validate(args: argparse.Namespace, root: Path, profile: str) -> int:
+    if not top_level_string_list(profile, "specification_sources"):
+        raise CLIError("Project Profileにspecification_sourcesがありません")
+    decision_makers = set(top_level_string_list(profile, "decision_makers"))
+    if not decision_makers:
+        raise CLIError("Project Profileにdecision_makersがありません")
+    paths = selected_specs(root, profile, args.feature_id)
+    if not paths:
+        raise CLIError("検査対象のFeature Changeがありません")
+    failures = 0
+    for path in paths:
+        text = read_text(path)
+        errors = validate_spec(text, decision_makers)
+        if errors:
+            failures += 1
+            for error in errors:
+                print(f"[FAIL] {path.name}: {error}")
+            continue
+        metadata = frontmatter(text)
+        if metadata_value(metadata, "status") == "discovery":
+            text = replace_metadata(text, {"status": "ready_for_approval"})
+            path.write_text(text, encoding="utf-8")
+        print(f"[PASS] {path.name}")
+    return 1 if failures else 0
+
+
+def command_approve(args: argparse.Namespace, root: Path, profile: str) -> int:
+    decision_makers = set(top_level_string_list(profile, "decision_makers"))
+    if not decision_makers:
+        raise CLIError("Project Profileにdecision_makersがありません")
+    if args.by not in decision_makers:
+        raise CLIError(f"{args.by}はProject Profileの判断者ではありません")
+    path = selected_specs(root, profile, args.feature_id)[0]
+    text = read_text(path)
+    metadata = frontmatter(text)
+    if metadata_value(metadata, "status") != "ready_for_approval":
+        raise CLIError("approveの前にvalidateを成功させてください")
+    errors = validate_spec(text, decision_makers)
+    if errors:
+        raise CLIError("Specが不正です：" + "、".join(errors))
+    revision = specification_revision(text)
+    approved_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    approved = replace_metadata(
+        text,
+        {
+            "status": "approved",
+            "approved_by": args.by,
+            "approved_at": approved_at,
+            "approved_revision": revision,
+        },
+    )
+    path.write_text(approved, encoding="utf-8")
+    print(f"approved\t{args.feature_id}\t{args.by}\t{revision}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="AIDev SDD Feature Change CLI")
+    parser.add_argument("--project", default=".", help="対象プロジェクトのルート")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    change = subparsers.add_parser("change", help="Feature Changeを開始する")
+    change.add_argument("feature_id")
+    change.add_argument("--title", required=True)
+    change.add_argument("--intent", required=True)
+    change.add_argument("--basis", required=True, choices=sorted(ALLOWED_BASES))
+
+    status = subparsers.add_parser("status", help="Feature Changeの状態を表示する")
+    status.add_argument("feature_id", nargs="?")
+
+    validate = subparsers.add_parser("validate", help="RC4 Specを構造検査する")
+    validate.add_argument("feature_id", nargs="?")
+
+    approve = subparsers.add_parser("approve", help="人間の承認を記録する")
+    approve.add_argument("feature_id")
+    approve.add_argument("--by", required=True)
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    root = Path(args.project).resolve()
+    try:
+        profile = load_profile(root)
+        handlers = {
+            "change": command_change,
+            "status": command_status,
+            "validate": command_validate,
+            "approve": command_approve,
+        }
+        return handlers[args.command](args, root, profile)
+    except (CLIError, OSError) as error:
+        print(f"[FAIL] {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

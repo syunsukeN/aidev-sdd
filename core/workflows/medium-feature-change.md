@@ -1,14 +1,17 @@
 # Medium Feature Changeワークフロー
 
-RC3で実装・検証する唯一のワークフローです。役割を分けることは、3つのAgentを同時に動かすことではありません。同じモデルを別セッションで使うこともできます。
+RC4で実装・検証する唯一のワークフローです。役割を分けることは、3つのAgentを同時に動かすことではありません。同じモデルを別セッションで使うこともできます。
 
 ## 全体の流れ
 
 ```text
 要求
+  -> aidev change（discovery）
   -> Specification Loop
   -> Feature Change Spec
+  -> aidev validate（ready_for_approval）
   -> Verifier: spec_gate
+  -> 人間: aidev approve（approved）
   -> Work Item分解と検証設計
   -> Planner: Implementation Plan
   -> Verifier: 自動テストまたはVerification Record
@@ -39,10 +42,11 @@ Basisは情報量ではなく、何を正しさの基準にできるかで選び
 1. 要求に関係する仕様、実装、テスト、履歴を調査する。
 2. Observed Behaviorと証拠、Expected Behaviorとの差、未決事項を人間へ提示する。
 3. 判断が必要な質問をする。Facts、Decisions、Assumptionsを混ぜない。
-4. 回答を受けたら、その回答が影響する仕様、実装、テストを再調査する。
-5. 新しい証拠による差分と残る質問を提示し、blocking事項がなくなるまで繰り返す。
+4. 回答を受けたら、`answer_impact`を`none`、`localized`、`material`から判定する。
+5. `none`なら理由を記録して再調査を省略する。`localized`または`material`なら、影響する仕様、実装、テストだけを再調査する。
+6. 新しい証拠による差分と残る質問を提示し、blocking事項がなくなるまで繰り返す。
 
-回答はそのまま事実として転記せず、影響範囲を再調査してSpecと証拠の整合性を確認します。Observed Behaviorには確認済みの事実だけ、Expected Behaviorには承認された判断だけを書き、未確認事項はAssumptionsへ残します。
+回答はそのまま事実として転記せず、まず影響を判定します。影響がある場合だけ差分を再調査してSpecと証拠の整合性を確認します。Observed Behaviorには確認済みの事実だけ、Expected Behaviorには承認された判断だけを書き、未確認事項はAssumptionsへ残します。
 
 終了条件：
 
@@ -50,7 +54,7 @@ Basisは情報量ではなく、何を正しさの基準にできるかで選び
 - Specification Basisと、その根拠が明確である。
 - Observed BehaviorとExpected Behaviorが分離されている。
 - Facts、Decisions、Assumptionsが証拠付きで分離されている。
-- 回答後の差分再調査がSpecification Loopに記録されている。
+- 回答の影響判定と、必要な場合の差分再調査がSpecification Loopに記録されている。
 - blockingの質問が解決している。
 - ACがテスト可能である。
 - Verification Strategyが全ACを扱っている。
@@ -58,11 +62,15 @@ Basisは情報量ではなく、何を正しさの基準にできるかで選び
 
 要求、AC、Scope、リスクが不明または変更されたらここへ戻ります。
 
-## 2. `spec_gate`
+構造が揃ったら`aidev validate FEATURE-ID`を実行し、状態を`ready_for_approval`にします。
+
+## 2. `spec_gate`と人間承認
 
 Verifierを新しいセッションで実行します。Implementation Planや実装コードは渡しません。
 
-終了条件：blocking指摘がなくなり、人間がSpec契約を承認する。
+終了条件：blocking指摘がなくなり、Project Profileの`decision_makers`に含まれる人間がSpec契約を確認し、`aidev approve FEATURE-ID --by DECISION-MAKER`を実行する。
+
+承認後は`status: approved`、`approved_by`、`approved_at`、`approved_revision`がSpecに記録されます。承認対象の内容が変わるとrevision検査が失敗するため、Specを`discovery`へ戻して再承認します。AI自身を人間承認者として記録しません。
 
 挙動の不足や矛盾があればFeature Change Specへ戻ります。
 
