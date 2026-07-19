@@ -18,7 +18,7 @@ class LocalizationTest(unittest.TestCase):
             ROOT / "adapters/codex/bootstrap.md",
             ROOT / "adapters/claude/bootstrap.md",
             ROOT / "templates/feature-change-spec.md",
-            ROOT / "eval/rc3-checklist.md",
+            ROOT / "eval/rc4-checklist.md",
         ]
         paths.extend((ROOT / "skills/universal").glob("*/SKILL.md"))
         paths.extend((ROOT / "skills/universal").glob("*/agents/openai.yaml"))
@@ -34,13 +34,22 @@ class LocalizationTest(unittest.TestCase):
         work_item_template = (ROOT / "templates/work-item.md").read_text(
             encoding="utf-8"
         )
+        self.assertIn("schema_version: 2", feature_template)
         self.assertIn("id: FEATURE-001", feature_template)
+        self.assertIn("status: discovery", feature_template)
+        self.assertIn("approved_by: null", feature_template)
+        self.assertIn("approved_at: null", feature_template)
+        self.assertIn("approved_revision: null", feature_template)
         self.assertIn("specification_basis: hybrid", feature_template)
         self.assertIn("`existing`", feature_template)
         self.assertIn("`reconstructed`", feature_template)
         self.assertIn("## Observed Behavior", feature_template)
         self.assertIn("## Expected Behavior", feature_template)
         self.assertIn("## Specification Loop", feature_template)
+        self.assertIn("answer_impact", feature_template)
+        self.assertIn("re_investigation_required", feature_template)
+        self.assertIn("## Evidence Classification", feature_template)
+        self.assertNotIn("\n## Decisions\n", feature_template)
         self.assertIn("### AC-F001-01", feature_template)
         self.assertIn("## Assigned Acceptance Criteria", work_item_template)
         self.assertIn("## Implementation Plan", work_item_template)

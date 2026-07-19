@@ -15,7 +15,8 @@ Verifierは1つの役割ですが、3つの実行に分けます。それぞれ�
 - Objective、Scope、Out of Scopeが矛盾していない。
 - Specification Basisが証拠に合っている。
 - Observed BehaviorとExpected Behavior、FactsとDecisionsとAssumptionsが混同されていない。
-- 人間の回答後に影響範囲が再調査されている。
+- 人間の回答後に影響が判定され、必要な場合だけ影響範囲が再調査されている。
+- `approved_by`がProject Profileの判断者で、`approved_revision`が現在のSpecと一致している。
 - blockingの質問が解決している。
 - RequirementsとACが曖昧でなく、テスト可能である。
 - 正常、失敗、境界値、認可、必要な性能条件が扱われている。

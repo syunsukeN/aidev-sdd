@@ -1,4 +1,4 @@
-# AI Development Framework Bootstrap
+# AIDev SDD Bootstrap
 
 挙動を変更する場合は、導入済みのMedium Feature Changeワークフローを使用します。
 

@@ -2,6 +2,13 @@ schema_version: 1
 project_id: replace-me
 default_risk_level: medium
 
+specification_sources:
+  - README.md
+  - docs/
+
+decision_makers:
+  - project-owner
+
 paths:
   specs: .aidev/specs
   work_items: .aidev/work-items

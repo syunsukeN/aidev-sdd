@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DOCTOR = REPOSITORY_ROOT / "scripts" / "doctor"
+AIDEV = REPOSITORY_ROOT / "scripts" / "aidev"
 
 
 class DoctorTest(unittest.TestCase):
@@ -122,6 +123,73 @@ Duplicate ID.
         result = self.run_doctor(root)
         self.assertEqual(result.returncode, 1)
         self.assertIn("AC-ID AC-F001-01が重複しています", result.stdout)
+
+    def test_rc4_spec_structure_and_approval_are_checked(self) -> None:
+        root = self.make_project()
+        lock = root / ".aidev/framework.lock"
+        lock.write_text(
+            lock.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.4"),
+            encoding="utf-8",
+        )
+        (root / ".aidev/framework/VERSION").write_text("0.1.0-rc.4\n", encoding="utf-8")
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            path = root / name
+            path.write_text(
+                path.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.4"),
+                encoding="utf-8",
+            )
+        profile = root / ".aidev/project/profile.yml"
+        profile.write_text(
+            profile.read_text(encoding="utf-8")
+            + """
+specification_sources:
+  - README.md
+decision_makers:
+  - project-owner
+""",
+            encoding="utf-8",
+        )
+        (root / ".aidev/specs/FEATURE-001.md").unlink()
+        commands = (
+            [
+                str(AIDEV),
+                "--project",
+                str(root),
+                "change",
+                "FEATURE-001",
+                "--title",
+                "RC4 feature",
+                "--intent",
+                "RC4 behavior is observable",
+                "--basis",
+                "hybrid",
+            ],
+            [str(AIDEV), "--project", str(root), "validate", "FEATURE-001"],
+            [
+                str(AIDEV),
+                "--project",
+                str(root),
+                "approve",
+                "FEATURE-001",
+                "--by",
+                "project-owner",
+            ],
+        )
+        for command in commands:
+            result = subprocess.run(command, text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        valid = self.run_doctor(root)
+        self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+        spec = root / ".aidev/specs/FEATURE-001.md"
+        spec.write_text(
+            spec.read_text(encoding="utf-8") + "\n## Decisions\n\nDuplicate.\n",
+            encoding="utf-8",
+        )
+        invalid = self.run_doctor(root)
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn("Evidence Classificationへ統合", invalid.stdout)
+        self.assertIn("approved_revision", invalid.stdout)
 
     def test_verification_record_can_cover_non_automated_ac(self) -> None:
         root = self.make_project()

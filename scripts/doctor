@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RC3の導入構造と成果物の参照関係を検査する。"""
+"""AIDev SDD RC4の導入構造と成果物の参照関係を検査する。"""
 
 from __future__ import annotations
 
@@ -9,12 +9,32 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 
 AC_RE = re.compile(r"\bAC-[A-Z0-9]+(?:-[A-Z0-9]+)+\b")
 HEADING_AC_RE = re.compile(r"^#{2,6}\s+(AC-[A-Z0-9]+(?:-[A-Z0-9]+)+)\b", re.MULTILINE)
 MANAGED_START_RE = re.compile(r"<!--\s*aidev-managed:start\s+version=([^\s]+)\s*-->")
+RC4_STATES = {"discovery", "ready_for_approval", "approved"}
+RC4_BASES = {"existing", "hybrid", "reconstructed"}
+RC4_REQUIRED_SECTIONS = (
+    "Background",
+    "Objective",
+    "Specification Basis",
+    "Observed Behavior",
+    "Expected Behavior",
+    "Evidence Classification",
+    "Specification Loop",
+    "Scope",
+    "Out of Scope",
+    "Open Questions",
+    "Requirements",
+    "Acceptance Criteria",
+    "Verification Strategy",
+    "Risk Summary",
+)
+REVISION_EXCLUDED_KEYS = {"status", "approved_by", "approved_at", "approved_revision"}
 
 
 @dataclass
@@ -77,14 +97,32 @@ class Doctor:
         if installation_only:
             return self.report()
 
-        paths = profile_paths(read_text(profile_path)) if profile_path else {}
+        profile_text = read_text(profile_path) if profile_path else ""
+        paths = profile_paths(profile_text) if profile_path else {}
         spec_dir = self.root / paths.get("specs", ".aidev/specs")
         work_item_dir = self.root / paths.get("work_items", ".aidev/work-items")
         closure_dir = self.root / paths.get("closures", ".aidev/closures")
         verification_dir = self.root / paths.get("verification", ".aidev/verification")
         test_dirs = [self.root / item for item in paths.get("tests", ["tests"])]
 
-        specs, all_acs = self.read_specs(spec_dir)
+        require_rc4 = lock_version == "0.1.0-rc.4"
+        decision_makers = set(profile_string_list(profile_text, "decision_makers"))
+        if require_rc4:
+            specification_sources = profile_string_list(
+                profile_text, "specification_sources"
+            )
+            if specification_sources:
+                self.pass_(
+                    f"Project Profileに仕様ソース{len(specification_sources)}件があります"
+                )
+            else:
+                self.fail("Project Profileにspecification_sourcesがありません")
+            if decision_makers:
+                self.pass_(f"Project Profileに判断者{len(decision_makers)}件があります")
+            else:
+                self.fail("Project Profileにdecision_makersがありません")
+
+        specs, all_acs = self.read_specs(spec_dir, require_rc4, decision_makers)
         work_items, assigned_acs = self.read_work_items(work_item_dir, specs)
         self.compare_ac_sets(all_acs, assigned_acs, "Work Item")
 
@@ -194,7 +232,9 @@ class Doctor:
                 return
         self.pass_(f"{name}にlock版と一致する管理ブロックが1つあります")
 
-    def read_specs(self, directory: Path) -> tuple[dict[str, Path], dict[str, Path]]:
+    def read_specs(
+        self, directory: Path, require_rc4: bool, decision_makers: set[str]
+    ) -> tuple[dict[str, Path], dict[str, Path]]:
         if not directory.is_dir():
             self.fail(f"Specディレクトリ{relative_to_root(directory, self.root)}がありません")
             return {}, {}
@@ -209,14 +249,18 @@ class Doctor:
         for path in files:
             text = read_text(path)
             metadata = frontmatter(text)
+            display = relative_to_root(path, self.root)
             feature_id = scalar(metadata.get("id"))
             if not feature_id:
-                self.fail(f"{relative_to_root(path, self.root)}のfrontmatterにidがありません")
+                self.fail(f"{display}のfrontmatterにidがありません")
                 continue
             if feature_id in specs:
                 self.fail(f"Feature ID {feature_id}が重複しています")
             else:
                 specs[feature_id] = path
+
+            if require_rc4:
+                self.check_rc4_spec(display, text, metadata, decision_makers)
 
             file_acs = HEADING_AC_RE.findall(text)
             if not file_acs:
@@ -230,6 +274,56 @@ class Doctor:
         if specs and acs:
             self.pass_(f"Feature Spec {len(specs)}件と重複しないAC {len(acs)}件を確認しました")
         return specs, acs
+
+    def check_rc4_spec(
+        self,
+        display: str,
+        text: str,
+        metadata: dict[str, object],
+        decision_makers: set[str],
+    ) -> None:
+        if scalar(metadata.get("schema_version")) != "2":
+            self.fail(f"{display}のschema_versionは2である必要があります")
+        if not concrete_value(nullable_scalar(metadata.get("title"))):
+            self.fail(f"{display}にtitleがありません")
+        status = nullable_scalar(metadata.get("status"))
+        if status not in RC4_STATES:
+            self.fail(f"{display}のstatusがRC4の状態ではありません：{status or '(未設定)'}")
+        basis = nullable_scalar(metadata.get("specification_basis"))
+        if basis not in RC4_BASES:
+            self.fail(f"{display}のspecification_basisが不正です：{basis or '(未設定)'}")
+
+        for key in ("approved_by", "approved_at", "approved_revision"):
+            if key not in metadata:
+                self.fail(f"{display}のfrontmatterに{key}がありません")
+
+        headings = re.findall(r"^##\s+(.+?)\s*$", text, re.MULTILINE)
+        for section in RC4_REQUIRED_SECTIONS:
+            if headings.count(section) != 1:
+                self.fail(f"{display}には{section}セクションが1つ必要です")
+        if "Decisions" in headings:
+            self.fail(f"{display}のDecisionsはEvidence Classificationへ統合してください")
+        loop = markdown_section(text, "Specification Loop")
+        for field in ("answer_impact", "re_investigation_required"):
+            if field not in loop:
+                self.fail(f"{display}のSpecification Loopに{field}がありません")
+
+        if status == "approved":
+            approved_by = nullable_scalar(metadata.get("approved_by"))
+            approved_at = nullable_scalar(metadata.get("approved_at"))
+            approved_revision = nullable_scalar(metadata.get("approved_revision"))
+            if not approved_by:
+                self.fail(f"{display}にapproved_byがありません")
+            elif decision_makers and approved_by not in decision_makers:
+                self.fail(f"{display}のapproved_by {approved_by}はProject Profileの判断者ではありません")
+            if not approved_at:
+                self.fail(f"{display}にapproved_atがありません")
+            elif not valid_timestamp(approved_at):
+                self.fail(f"{display}のapproved_atはタイムゾーン付きISO 8601ではありません")
+            if not approved_revision:
+                self.fail(f"{display}にapproved_revisionがありません")
+            elif approved_revision != specification_revision(text):
+                self.fail(f"{display}のapproved_revisionが現在のSpec内容と一致しません")
 
     def read_work_items(
         self, directory: Path, specs: dict[str, Path]
@@ -419,6 +513,11 @@ def scalar(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def nullable_scalar(value: object) -> str | None:
+    result = scalar(value)
+    return None if result in (None, "null", "~") else result
+
+
 def string_list(value: object) -> list[str]:
     return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
@@ -430,6 +529,14 @@ def concrete_value(value: str | None) -> bool:
     return normalized not in {"none", "not_run", "planned"} and not normalized.startswith(
         "replace-"
     )
+
+
+def valid_timestamp(value: str) -> bool:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None
 
 
 def frontmatter(text: str) -> dict[str, object]:
@@ -505,6 +612,38 @@ def top_level_string_list(text: str, key: str) -> list[str]:
     return values
 
 
+def profile_string_list(text: str, key: str) -> list[str]:
+    values: list[str] = []
+    in_list = False
+    for line in text.splitlines():
+        if line == f"{key}:":
+            in_list = True
+            continue
+        if in_list and line and not line.startswith((" ", "\t")):
+            break
+        if in_list:
+            match = re.match(r"^\s+-\s+(.+?)\s*$", line)
+            if match:
+                values.append(unquote(match.group(1)))
+    return values
+
+
+def specification_revision(text: str) -> str:
+    if not text.startswith("---\n"):
+        return ""
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        return ""
+    stable_lines = []
+    for line in text[4:end].splitlines():
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):", line)
+        if match and match.group(1) in REVISION_EXCLUDED_KEYS:
+            continue
+        stable_lines.append(line.rstrip())
+    stable = "\n".join(stable_lines) + text[end + len("\n---\n") :]
+    return "sha256:" + hashlib.sha256(stable.encode("utf-8")).hexdigest()
+
+
 def ignored_snapshot_path(path: Path) -> bool:
     return any(part == "__pycache__" for part in path.parts) or path.name.endswith(
         ".pyc"
@@ -559,7 +698,7 @@ def relative_to_root(path: Path, root: Path) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="AI Development Framework RC3導入プロジェクトの構造を検査します。"
+        description="AIDev SDD RC4導入プロジェクトの構造を検査します。"
     )
     parser.add_argument(
         "--installation-only",

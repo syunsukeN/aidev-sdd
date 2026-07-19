@@ -1,6 +1,6 @@
-# AI Development Framework
+# AIDev SDD
 
-CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.3` です。
+CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.4` です。
 
 人間が読む説明は日本語を基本にします。YAMLキー、ID、ファイル名、Skill名、コマンドなど、機械が安定して参照する名前は英語で固定します。
 
@@ -10,9 +10,11 @@ CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡
 
 ```text
 曖昧な要求
-  → Specification Loop
+  → `aidev change`とSpecification Loop
   → Feature Change Spec
+  → `aidev validate`
   → spec_gate
+  → 人間承認と`aidev approve`
   → Work ItemとImplementation Plan
   → 自動テストまたはVerification Record
   → 実装
@@ -24,19 +26,21 @@ CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡
 
 ここでいう「契約」とは、次の工程へ渡す入力、期待する出力、完了条件、問題があったときの戻り先です。モデルが「完了した」と言うこと自体は証拠にしません。
 
-## RC3が持つ責任
+## RC4が持つ責任
 
 - Feature Change Spec、Work Item、Closureの最小テンプレート
 - Planner、Implementer、Verifierという3つの役割契約
 - mediumリスクの一気通貫ワークフロー
 - CodexとClaude向けの薄い入口と共通Skill
-- 既存仕様と観測結果を区別し、回答後に再調査するSpecification Loop
+- `change`、`status`、`validate`、`approve`を持つ薄いCLIとFeature Change状態管理
+- 既存仕様と観測結果を区別し、回答の影響がある場合だけ再調査するSpecification Loop
+- 判断者、承認時刻、承認対象revisionを固定する人間承認記録
 - 自動化できないACの理由と証拠を`.aidev/verification/`へ残す検証ファースト
 - 既存プロジェクト指示を保護する冪等Installerと導入専用チェック
 - ファイルとAC参照のつながりを確認するdoctor
 - 実プロジェクトでの評価チェックリスト
 
-高機能CLI、自動更新、自動マージ・デプロイ、複雑な複数Agent制御、low/high運用の実証は責任外です。
+自動更新、自動マージ・デプロイ、複雑な複数Agent制御、low/high運用の実証は責任外です。
 
 ## リポジトリ構成
 
@@ -46,7 +50,7 @@ templates/     プロジェクトが作る成果物のひな形
 skills/        CodexとClaudeで共有する作業手順
 adapters/      各ツールから共通部分へ入る薄い接続
 distribution/ 導入する設定と管理ブロック
-scripts/       構造検査
+scripts/       CLIと構造検査
 eval/          RCごとの成功条件
 docs/          導入、更新、設計判断
 ```
@@ -68,7 +72,16 @@ Installerは既存の`AGENTS.md`と`CLAUDE.md`を置き換えず、専用の管�
 ./scripts/doctor /path/to/target-project
 ```
 
-更新は[更新手順](docs/update.md)、検証は[RC3チェックリスト](eval/rc3-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
+Feature Changeを開始します。
+
+```bash
+./scripts/aidev --project /path/to/target-project change FEATURE-001 \
+  --title "変更タイトル" --intent "実現する挙動" --basis hybrid
+./scripts/aidev --project /path/to/target-project validate FEATURE-001
+./scripts/aidev --project /path/to/target-project approve FEATURE-001 --by project-owner
+```
+
+更新は[更新手順](docs/update.md)、検証は[RC4チェックリスト](eval/rc4-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
 
 ## Skillの配置
 
