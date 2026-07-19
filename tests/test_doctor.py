@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from rc4_fixture import complete_generated_spec
+
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DOCTOR = REPOSITORY_ROOT / "scripts" / "doctor"
@@ -124,18 +126,18 @@ Duplicate ID.
         self.assertEqual(result.returncode, 1)
         self.assertIn("AC-ID AC-F001-01が重複しています", result.stdout)
 
-    def test_rc4_spec_structure_and_approval_are_checked(self) -> None:
+    def test_schema_2_spec_is_strictly_checked_independent_of_framework_version(self) -> None:
         root = self.make_project()
         lock = root / ".aidev/framework.lock"
         lock.write_text(
-            lock.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.4"),
+            lock.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.5"),
             encoding="utf-8",
         )
-        (root / ".aidev/framework/VERSION").write_text("0.1.0-rc.4\n", encoding="utf-8")
+        (root / ".aidev/framework/VERSION").write_text("0.1.0-rc.5\n", encoding="utf-8")
         for name in ("AGENTS.md", "CLAUDE.md"):
             path = root / name
             path.write_text(
-                path.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.4"),
+                path.read_text(encoding="utf-8").replace("0.1.0-rc.2", "0.1.0-rc.5"),
                 encoding="utf-8",
             )
         profile = root / ".aidev/project/profile.yml"
@@ -149,21 +151,25 @@ decision_makers:
 """,
             encoding="utf-8",
         )
+        (root / "README.md").write_text("# Existing specification\n", encoding="utf-8")
         (root / ".aidev/specs/FEATURE-001.md").unlink()
+        change = [
+            str(AIDEV),
+            "--project",
+            str(root),
+            "change",
+            "FEATURE-001",
+            "--title",
+            "RC4.1 feature",
+            "--intent",
+            "RC4.1 behavior is observable",
+            "--basis",
+            "hybrid",
+        ]
+        result = subprocess.run(change, text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        complete_generated_spec(root / ".aidev/specs/FEATURE-001.md")
         commands = (
-            [
-                str(AIDEV),
-                "--project",
-                str(root),
-                "change",
-                "FEATURE-001",
-                "--title",
-                "RC4 feature",
-                "--intent",
-                "RC4 behavior is observable",
-                "--basis",
-                "hybrid",
-            ],
             [str(AIDEV), "--project", str(root), "validate", "FEATURE-001"],
             [
                 str(AIDEV),

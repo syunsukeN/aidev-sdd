@@ -28,9 +28,14 @@ approved_revision: null
 - `hybrid`：現行仕様はあるが、実装や運用上の挙動から補う必要がある。
 - `reconstructed`：信頼できる現行仕様がなく、観測した挙動と人間の判断から再構成する。
 
+- basis: `hybrid`
+- rationale: 調査して確定した選択理由へ置き換える。
+- sources: 実在する仕様ソース、または再構成に使ったコード・テスト・実行結果・人間判断を列挙する。
+
 ## Observed Behavior
 
-現在確認できる挙動だけを、その証拠と一緒に書きます。期待や提案を混ぜません。
+- behavior: 未調査。現在確認できる挙動へ置き換える。
+- evidence: replace-with-observation-reference
 
 ## Expected Behavior
 
@@ -40,7 +45,8 @@ approved_revision: null
 
 ### Facts
 
-- リポジトリ、実行結果、文書、利用者報告から確認できた事実と証拠
+- fact: 確認した事実を記録する。
+- evidence: replace-with-fact-reference
 
 ### Decisions
 
@@ -52,12 +58,12 @@ approved_revision: null
 
 ## Specification Loop
 
-| iteration | trigger | findings | answer_impact | re_investigation_required | result |
-|---|---|---|---|---|---|
-| 1 | initial_request | 初回調査結果 | pending | pending | 質問または暫定差分 |
-| 2 | human_answer | 回答内容 | `none`、`localized`、`material` | `yes`または`no` | 理由または再調査差分 |
+| iteration | trigger | findings | answer_impact | re_investigation_required | re_investigation_scope | new_evidence | result |
+|---|---|---|---|---|---|---|---|
+| 1 | initial_request | 初回調査結果 | pending | pending | pending | pending | 質問または暫定差分 |
+| 2 | human_answer | 回答内容 | pending | pending | pending | pending | 理由または再調査差分 |
 
-回答ごとに影響を判定します。`answer_impact: none`なら、理由を記録して`re_investigation_required: no`とします。`localized`または`material`なら`yes`とし、影響する仕様、実装、テストだけを再調査します。
+回答ごとに影響を判定します。`answer_impact: none`なら`re_investigation_required: no`とし、再調査欄を`not_required`にして理由を`result`へ記録します。`localized`または`material`なら`yes`とし、再調査範囲と新しい証拠を記録します。`pending`行は承認できません。
 
 ## Scope
 
@@ -89,7 +95,7 @@ approved_revision: null
 
 | AC ID | 検証方法 | 証拠の保存先 | 補足 |
 |---|---|---|---|
-| AC-F001-01 | 自動テスト、または自動化できない理由を伴う手動確認 | テストパス、または`.aidev/verification/`配下の記録 | この方法を選ぶ理由 |
+| AC-F001-01 | automated or verification record | replace-with-path | 自動化可能性を先に評価する |
 
 ## Risk Summary
 

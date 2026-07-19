@@ -19,6 +19,7 @@ class LocalizationTest(unittest.TestCase):
             ROOT / "adapters/claude/bootstrap.md",
             ROOT / "templates/feature-change-spec.md",
             ROOT / "eval/rc4-checklist.md",
+            ROOT / "eval/rc4-1-checklist.md",
         ]
         paths.extend((ROOT / "skills/universal").glob("*/SKILL.md"))
         paths.extend((ROOT / "skills/universal").glob("*/agents/openai.yaml"))
@@ -48,6 +49,8 @@ class LocalizationTest(unittest.TestCase):
         self.assertIn("## Specification Loop", feature_template)
         self.assertIn("answer_impact", feature_template)
         self.assertIn("re_investigation_required", feature_template)
+        self.assertIn("re_investigation_scope", feature_template)
+        self.assertIn("new_evidence", feature_template)
         self.assertIn("## Evidence Classification", feature_template)
         self.assertNotIn("\n## Decisions\n", feature_template)
         self.assertIn("### AC-F001-01", feature_template)

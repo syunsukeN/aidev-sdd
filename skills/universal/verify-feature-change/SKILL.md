@@ -28,7 +28,7 @@ Implementerの前提を引き継がず、契約と証拠を独立して確認し
 
 ## `spec_gate`
 
-Spec、Project Profile、関係する既存挙動、公開インターフェースだけを確認します。Specification Basis、Observed/Expected Behavior、Facts/Decisions/Assumptions、回答の影響判定、必要な場合の再調査記録を確認します。Implementation Plan、コード変更、Implementerの自己評価を入力にしません。
+Spec、Project Profile、関係する既存挙動、公開インターフェースだけを確認します。Specification Basis、Observed/Expected Behavior、Facts/Decisions/Assumptions、回答の影響判定、必要な場合の再調査範囲と新しい証拠を確認します。placeholder、`pending`、未解決blocking質問、具体的なパスや自動化しない理由のないVerification Strategyはfailにします。Implementation Plan、コード変更、Implementerの自己評価を入力にしません。
 
 `pass`または`fail`、証拠付きのblocking指摘、non-blocking指摘、不足AC、質問を返します。
 
