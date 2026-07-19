@@ -1,6 +1,6 @@
 ---
 name: implement-work-item
-description: 承認済みWork Itemを、Spec、Implementation Plan、先に失敗する受入テストに基づいて実装するときに使う。機械検査の証拠と、大きな計画差分の理由も残す。
+description: 承認済みWork Itemを、Spec、Implementation Plan、自動テストまたはVerification Recordに基づいて実装するときに使う。機械検査の証拠と、大きな計画差分の理由も残す。
 ---
 
 # Work Itemを実装する

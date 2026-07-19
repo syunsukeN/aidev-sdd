@@ -18,7 +18,7 @@ class LocalizationTest(unittest.TestCase):
             ROOT / "adapters/codex/bootstrap.md",
             ROOT / "adapters/claude/bootstrap.md",
             ROOT / "templates/feature-change-spec.md",
-            ROOT / "eval/rc2-checklist.md",
+            ROOT / "eval/rc3-checklist.md",
         ]
         paths.extend((ROOT / "skills/universal").glob("*/SKILL.md"))
         paths.extend((ROOT / "skills/universal").glob("*/agents/openai.yaml"))
@@ -35,6 +35,12 @@ class LocalizationTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("id: FEATURE-001", feature_template)
+        self.assertIn("specification_basis: hybrid", feature_template)
+        self.assertIn("`existing`", feature_template)
+        self.assertIn("`reconstructed`", feature_template)
+        self.assertIn("## Observed Behavior", feature_template)
+        self.assertIn("## Expected Behavior", feature_template)
+        self.assertIn("## Specification Loop", feature_template)
         self.assertIn("### AC-F001-01", feature_template)
         self.assertIn("## Assigned Acceptance Criteria", work_item_template)
         self.assertIn("## Implementation Plan", work_item_template)

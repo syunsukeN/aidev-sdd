@@ -1,22 +1,41 @@
-# RC2の手動導入
+# RC3の導入
 
 ## ゴール
 
 フレームワークのGit履歴を対象プロジェクトへ混ぜず、既存のプロジェクト指示を置き換えずに、固定版を追跡可能な形で導入します。
 
-## 導入手順
+## 導入コマンド
 
-このリポジトリのcheckoutまたはrelease archiveから、次を行います。
+このリポジトリのcheckoutまたはrelease archiveから実行します。
 
-1. `core/`、`templates/`、`adapters/`、`skills/`、`scripts/`、`eval/`、`docs/`、`VERSION`を対象プロジェクトの`.aidev/framework/`へコピーする。
-2. `distribution/project/.aidev/`を対象へコピーし、既存のプロジェクトファイルは残す。
-3. `.aidev/framework.lock`と`.aidev/project/profile.yml`のplaceholderをすべて対象プロジェクトの値へ置き換える。
-4. `.aidev/framework/skills/universal/`配下の各Skillフォルダを、`.agents/skills/`と`.claude/skills/`の両方へコピーする。
-5. `AGENTS.md`または`CLAUDE.md`がなければ、対応する管理ブロックで作成する。既に存在する場合は、管理ブロックだけを追記し、その外側を変更しない。
-6. 既存のプロジェクト指示とフレームワークの矛盾を解消する。
-7. `.aidev/framework/scripts/doctor /path/to/target-project`を実行する。
+```bash
+./scripts/install /path/to/target-project
+./scripts/check-installation /path/to/target-project
+```
 
-フレームワークリポジトリ全体を対象プロジェクトへ上書きしません。フレームワーク所有の`AGENTS.override.md`を作りません。
+Installerは次を行います。
+
+1. `core/`、`templates/`、`adapters/`、`skills/`、`scripts/`、`eval/`、`docs/`、`distribution/`、`VERSION`を`.aidev/framework/`へコピーする。
+2. Project Profileがない場合だけ`.aidev/project/profile.yml`を作る。既存Profileは上書きしない。
+3. Canonical Skillを`.agents/skills/`と`.claude/skills/`へコピーする。
+4. 既存`AGENTS.md`と`CLAUDE.md`の管理ブロック外を保ち、管理ブロックだけを追加または更新する。
+5. 管理ブロックのSHA-256を`.aidev/framework.lock`へ記録する。
+6. Spec、Work Item、Closure、Verification Record、Learning Candidate用ディレクトリを用意する。
+
+同じ固定版で再実行しても、管理ファイルとlockの内容は変わりません。
+
+## 安全停止
+
+Installerは対象へ書き込む前に`AGENTS.md`と`CLAUDE.md`を検査し、次の場合は停止します。
+
+- startまたはendだけの壊れたマーカーがある。
+- マーカー構文が壊れている。
+- 管理ブロックが複数ある。
+- startとendの順序が逆になっている。
+- lockに記録したハッシュと現在の管理ブロックが一致しない。
+- lockに検証可能なハッシュがなく、既存管理ブロックが配布内容とも一致しない。
+
+管理ブロックへ手動変更が必要な場合は、自動導入を続けず、変更の所属先を判断してください。プロジェクト固有の指示はマーカー外へ置きます。
 
 ## 導入後の形
 
@@ -28,16 +47,12 @@ target-project/
 │   ├── framework.lock
 │   ├── specs/
 │   ├── work-items/
-│   └── closures/
+│   ├── closures/
+│   └── verification/
 ├── .agents/skills/
 ├── .claude/skills/
 ├── AGENTS.md
 └── CLAUDE.md
 ```
 
-RC2は意図的に手動コピーを使います。実プロジェクトで配置が安定するまで、InstallerやUpdate CLIは作りません。
-
-## 既知の制約
-
-- RC2のdoctorは、完了したFeature Change全体を検査するため、導入直後はSpec、Work Item、Closure不足を失敗として報告します。
-- 導入だけを検査するモードは次版の改善候補です。導入直後は、版、lock、管理ブロックの結果を個別に確認してください。
+`check-installation`は版、lock、管理ブロック、Skill配置だけを検査します。Feature Spec、Work Item、テスト、Closureは要求しないため、導入直後に使用できます。完了済みFeature Changeの参照関係は`doctor`で検査します。

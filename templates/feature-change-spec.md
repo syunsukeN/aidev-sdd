@@ -4,6 +4,7 @@ id: FEATURE-001
 title: 変更内容を表すタイトルへ置き換える
 status: draft
 risk_level: medium
+specification_basis: hybrid
 ---
 
 # Feature Change: タイトルへ置き換える
@@ -16,9 +17,42 @@ risk_level: medium
 
 ユーザーまたはシステムから見えるゴールを、1〜2文で書きます。
 
-## Current Behavior
+## Specification Basis
 
-現在確認できる挙動と、その確認に使った証拠を書きます。
+`existing`、`hybrid`、`reconstructed`のいずれかを選び、選択理由と根拠を書く。
+
+- `existing`：信頼できる現行仕様があり、それを変更の基準にできる。
+- `hybrid`：現行仕様はあるが、実装や運用上の挙動から補う必要がある。
+- `reconstructed`：信頼できる現行仕様がなく、観測した挙動と人間の判断から再構成する。
+
+## Observed Behavior
+
+現在確認できる挙動だけを、その証拠と一緒に書きます。期待や提案を混ぜません。
+
+## Expected Behavior
+
+この変更後に期待する挙動を書きます。Observed Behaviorとの差が分かるようにします。
+
+## Evidence and Reasoning
+
+### Facts
+
+- リポジトリ、実行結果、文書、利用者報告から確認できた事実と証拠
+
+### Decisions
+
+- 人間または権限を持つ判断者が決めた内容と理由
+
+### Assumptions
+
+- まだ事実として確認できない仮定、影響、解消方法
+
+## Specification Loop
+
+| 回 | 契機 | 調査範囲 | 新しい証拠 | Specへの影響 |
+|---|---|---|---|---|
+| 1 | 初回要求 | 関連する仕様、実装、テスト、履歴 | 確認した事実 | 質問または暫定差分 |
+| 2 | 回答後の再調査 | 回答が影響する範囲 | 追加で確認した事実 | 更新した差分 |
 
 ## Scope
 
@@ -52,9 +86,9 @@ risk_level: medium
 
 ## Verification Strategy
 
-| AC ID | 検証方法 | 補足 |
+| AC ID | 検証方法 | 証拠の保存先 | 補足 |
 |---|---|---|
-| AC-F001-01 | 受入、契約、統合、境界値、手動確認のいずれか | この方法を選ぶ理由 |
+| AC-F001-01 | 自動テスト、または自動化できない理由を伴う手動確認 | テストパス、または`.aidev/verification/`配下の記録 | この方法を選ぶ理由 |
 
 ## Risk Summary
 

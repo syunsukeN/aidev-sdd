@@ -1,16 +1,17 @@
 # Medium Feature Changeワークフロー
 
-RC2で実装・検証する唯一のワークフローです。役割を分けることは、3つのAgentを同時に動かすことではありません。同じモデルを別セッションで使うこともできます。
+RC3で実装・検証する唯一のワークフローです。役割を分けることは、3つのAgentを同時に動かすことではありません。同じモデルを別セッションで使うこともできます。
 
 ## 全体の流れ
 
 ```text
 要求
+  -> Specification Loop
   -> Feature Change Spec
   -> Verifier: spec_gate
   -> Work Item分解と検証設計
   -> Planner: Implementation Plan
-  -> Verifier: 先に失敗する受入テスト
+  -> Verifier: 自動テストまたはVerification Record
   -> Implementer
   -> 自動検証
   -> Verifier: change_gate
@@ -21,13 +22,35 @@ RC2で実装・検証する唯一のワークフローです。役割を分け�
 
 ## 1. Feature Change Spec
 
-入力：曖昧な要求、リポジトリから確認した事実、人間の判断。
+入力：曖昧な要求、既存仕様、リポジトリから確認した事実、人間の判断。
 
 出力：Requirement IDとAC-IDがプロジェクト内で重複しない、承認済みFeature Change Spec。
+
+最初にSpecification Basisを決めます。
+
+- `existing`：信頼できる現行仕様を基準に差分を定義できる。
+- `hybrid`：現行仕様を基準にしつつ、実装・テスト・運用証拠から不足を補う。
+- `reconstructed`：信頼できる現行仕様がなく、観測した挙動と人間の判断から仕様を再構成する。
+
+Basisは情報量ではなく、何を正しさの基準にできるかで選びます。実装がそう動くという事実だけで、期待仕様とは判断しません。
+
+### Specification Loop
+
+1. 要求に関係する仕様、実装、テスト、履歴を調査する。
+2. Observed Behaviorと証拠、Expected Behaviorとの差、未決事項を人間へ提示する。
+3. 判断が必要な質問をする。Facts、Decisions、Assumptionsを混ぜない。
+4. 回答を受けたら、その回答が影響する仕様、実装、テストを再調査する。
+5. 新しい証拠による差分と残る質問を提示し、blocking事項がなくなるまで繰り返す。
+
+回答はそのまま事実として転記せず、影響範囲を再調査してSpecと証拠の整合性を確認します。Observed Behaviorには確認済みの事実だけ、Expected Behaviorには承認された判断だけを書き、未確認事項はAssumptionsへ残します。
 
 終了条件：
 
 - Objective、Scope、Out of Scopeが明確である。
+- Specification Basisと、その根拠が明確である。
+- Observed BehaviorとExpected Behaviorが分離されている。
+- Facts、Decisions、Assumptionsが証拠付きで分離されている。
+- 回答後の差分再調査がSpecification Loopに記録されている。
 - blockingの質問が解決している。
 - ACがテスト可能である。
 - Verification Strategyが全ACを扱っている。
@@ -64,16 +87,19 @@ Plannerがコードを編集せずリポジトリを調査し、Work Item内の�
 
 計画の誤りはWork Itemへ戻します。契約変更が必要ならSpecへ戻します。
 
-## 5. 先に失敗する受入テスト
+## 5. 検証ファースト
 
 Verifierの`acceptance_test`を新しいセッションで実行します。
 
+各ACについて、まず自動化可能な最小の受入・契約・統合テストを選びます。ブラウザ外部状態、物理機器、法的判断などの理由で自動化できない場合は、`.aidev/verification/`へVerification Recordを作り、理由、前提、再現手順、期待する証拠、結果を記録します。「目視で確認する」だけでは検証計画になりません。
+
 終了条件：
 
-- テストがAC-IDを参照する。
-- 全ACにテスト参照がある。
-- 新しいテストが実装前に失敗する。
+- 自動テストまたはVerification RecordがAC-IDを参照する。
+- 全ACに検証参照がある。
+- 自動化するACでは、新しいテストが実装前に失敗する。
 - 失敗理由が未実装の挙動であり、構文、環境、セットアップ不良ではない。
+- 自動化しないACでは、その理由と人間が再現できる証拠取得手順がある。
 
 契約が誤っていればSpec、検証境界が誤っていればWork Item、失敗方法が誤っていればテストへ戻ります。
 

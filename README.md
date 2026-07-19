@@ -1,6 +1,6 @@
 # AI Development Framework
 
-CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.2` です。
+CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡するための小さな実験用フレームワークです。現在の版は `0.1.0-rc.3` です。
 
 人間が読む説明は日本語を基本にします。YAMLキー、ID、ファイル名、Skill名、コマンドなど、機械が安定して参照する名前は英語で固定します。
 
@@ -10,10 +10,11 @@ CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡
 
 ```text
 曖昧な要求
+  → Specification Loop
   → Feature Change Spec
   → spec_gate
   → Work ItemとImplementation Plan
-  → 先に失敗する受入テスト
+  → 自動テストまたはVerification Record
   → 実装
   → 機械検証
   → change_gate
@@ -23,12 +24,15 @@ CodexとClaudeで同じ開発契約を使い、要求から検証までを追跡
 
 ここでいう「契約」とは、次の工程へ渡す入力、期待する出力、完了条件、問題があったときの戻り先です。モデルが「完了した」と言うこと自体は証拠にしません。
 
-## RC2が持つ責任
+## RC3が持つ責任
 
 - Feature Change Spec、Work Item、Closureの最小テンプレート
 - Planner、Implementer、Verifierという3つの役割契約
 - mediumリスクの一気通貫ワークフロー
 - CodexとClaude向けの薄い入口と共通Skill
+- 既存仕様と観測結果を区別し、回答後に再調査するSpecification Loop
+- 自動化できないACの理由と証拠を`.aidev/verification/`へ残す検証ファースト
+- 既存プロジェクト指示を保護する冪等Installerと導入専用チェック
 - ファイルとAC参照のつながりを確認するdoctor
 - 実プロジェクトでの評価チェックリスト
 
@@ -41,15 +45,22 @@ core/          共通ワークフロー、役割、安全ルール
 templates/     プロジェクトが作る成果物のひな形
 skills/        CodexとClaudeで共有する作業手順
 adapters/      各ツールから共通部分へ入る薄い接続
-distribution/ 手動導入する設定と管理ブロック
+distribution/ 導入する設定と管理ブロック
 scripts/       構造検査
-eval/          RC2の成功条件
+eval/          RCごとの成功条件
 docs/          導入、更新、設計判断
 ```
 
 ## 導入
 
-RC2は自動インストーラーを持ちません。[手動導入手順](docs/installation.md)に従い、対象プロジェクトへ固定版をコピーします。既存の`AGENTS.md`と`CLAUDE.md`は置き換えず、専用の管理ブロックだけを追加します。
+Installerは既存の`AGENTS.md`と`CLAUDE.md`を置き換えず、専用の管理ブロックだけを追加または更新します。
+
+```bash
+./scripts/install /path/to/target-project
+./scripts/check-installation /path/to/target-project
+```
+
+壊れたマーカー、複数の管理ブロック、導入後に手動変更された管理ブロックを見つけた場合は、対象へ書き込む前に停止します。詳しくは[導入手順](docs/installation.md)を参照してください。
 
 導入後に実行します。
 
@@ -57,7 +68,7 @@ RC2は自動インストーラーを持ちません。[手動導入手順](docs/
 ./scripts/doctor /path/to/target-project
 ```
 
-更新は[更新手順](docs/update.md)、検証は[RC2チェックリスト](eval/rc2-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
+更新は[更新手順](docs/update.md)、検証は[RC3チェックリスト](eval/rc3-checklist.md)、判断の背景は[設計ログ](docs/DESIGN_LOG.md)を参照してください。
 
 ## Skillの配置
 
@@ -68,7 +79,7 @@ RC2は自動インストーラーを持ちません。[手動導入手順](docs/
 .claude/skills/  Claude用
 ```
 
-RC2では同期の単純さを検証するため、生成処理は導入しません。
+InstallerがCanonical Skillを両方へ同期します。各Skillの正本は引き続き`skills/universal/`です。
 
 ## 公式仕様へのリンク
 

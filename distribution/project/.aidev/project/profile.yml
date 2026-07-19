@@ -6,6 +6,7 @@ paths:
   specs: .aidev/specs
   work_items: .aidev/work-items
   closures: .aidev/closures
+  verification: .aidev/verification
   learning_candidates: .aidev/learning-candidates
   tests:
     - tests

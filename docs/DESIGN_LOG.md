@@ -1,10 +1,10 @@
-# RC2設計ログ
+# RC3設計ログ
 
 成功したデモを証明と勘違いしないように、決定事項と未検証の前提を分けて記録します。
 
 ## 決定事項
 
-- RC2は、要件整理からClosureまでのmediumリスク挙動変更を1つ扱う。low/highは説明のみで未検証とする。
+- RC3は、要件整理からClosureまでのmediumリスク挙動変更を1つ扱う。low/highは説明のみで未検証とする。
 - Feature Change Specを変更契約の正本にする。Work Itemに最小計画を持たせ、Closureへ実際の結果を記録する。
 - Work Itemは独立検証可能な縦の変更単位とし、担当AC-IDを参照する。AC本文は複製しない。
 - Planner、Implementer、Verifierは役割であり、必要Agent数ではない。
@@ -16,15 +16,21 @@
 - Canonical Skillを1つの正本とし、CodexとClaudeの発見場所へコピーする。
 - doctorは構造と参照を検査し、意味の正しさは判定しない。
 - 人間向け文章は日本語を基本にし、機械参照するYAMLキー、ID、パス、Skill名、コマンドは英語で固定する。
+- Feature Change Specは`existing`、`hybrid`、`reconstructed`のSpecification Basisを明示する。
+- 初回調査結果を提示してから質問し、人間の回答後に影響範囲を再調査するSpecification Loopを必須にする。
+- Observed BehaviorとExpected Behavior、FactsとDecisionsとAssumptionsを分離する。
+- 自動化できないACだけ、理由と再現可能な証拠取得手順を`.aidev/verification/`へ記録する。
+- RC3 Installerは既存のプロジェクト指示を保ち、管理ブロックのハッシュ不一致や壊れたマーカーでは書き込み前に停止する。
+- `check-installation`はFeature成果物とは独立して導入状態を検査する。
 
-## RC2で却下した選択肢
+## RC2から引き続き却下した選択肢
 
-- 高機能Installer・自動Updater：安定した配置の証拠より先に保守コストが発生する。手動導入を繰り返した後に再検討する。
+- 高機能Installer・自動Updater：RC3では固定コピーと管理ブロック更新に限定した小さなInstallerだけを採用し、依存解決や自動マイグレーションは引き続き扱わない。
 - Adapter自動生成：短い入口の重複では費用に見合わない。実際に差分がずれたら再検討する。
 - 複数モデルの必須化：モデル数は品質Gateではない。特定レビューで評価結果が出た場合だけ再検討する。
 - Multi-Agent Orchestration：順番に進む1機能フローには不要。独立並行作業の効果を測れる場合に再検討する。
 - Requirements、Technical Spec、ACの文書分割：最初の小さな検証では同期コストが高すぎる。
-- Git submodule、subtree、履歴merge：RC2の固定コピーより更新操作が複雑になる。
+- Git submodule、subtree、履歴merge：RC3の固定コピーより更新操作が複雑になる。
 - 毎タスクの学び文書必須化：存在しない学びを作る圧力になる。
 - 人間向け文章をすべて英語に固定：日本語利用者の確認負担が増え、Human-in-the-loopの品質を下げる。
 
@@ -32,7 +38,7 @@
 
 - mediumリスク機能1件で、主な工程間の問題を見つけられる。
 - 同じモデルを使う場合でも、Verifier用の別セッションを作れる。
-- RC2ではSkillフォルダのコピーを受け入れられる。
+- InstallerによるSkillフォルダのコピーを受け入れられる。
 - テスト内のAC-IDで構造的な追跡ができ、テストの意味は人間とVerifierが確認できる。
 - 管理ブロック方式を理解でき、指示矛盾を増やしすぎない。
 - 日本語の人間向け説明でも、CodexとClaudeが役割契約を安定して実行できる。
@@ -49,7 +55,7 @@
 
 ## 検証項目
 
-- サンプルプロジェクトでRC2チェックリストを完了する。
+- サンプルプロジェクトでRC3チェックリストを完了する。
 - 人間がAI出力を修正または繰り返した場所を測る。
 - 既知の不整合を少なくとも1件入れ、独立Gateが検出することを確認する。
 - CodexとClaudeが導入済みSkillとプロジェクト指示を読み込むことを確認する。
@@ -60,3 +66,4 @@
 
 - `0.1.0-rc.1`：実プロジェクト検証用の最初の固定契約。
 - `0.1.0-rc.2`：人間向け文章を日本語化し、導入実験で不足した配布対象と既知のdoctor制約を明記。
+- `0.1.0-rc.3`：Specification Loop、検証ファースト、安全なInstaller、導入専用チェックを追加。
