@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""RC2の導入構造と成果物の参照関係を検査する。"""
+"""RC3の導入構造と成果物の参照関係を検査する。"""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 from dataclasses import dataclass
@@ -43,7 +44,7 @@ class Doctor:
         self.fail(f"{relative}がありません")
         return None
 
-    def run(self) -> int:
+    def run(self, installation_only: bool = False) -> int:
         lock_path = self.require_file(".aidev/framework.lock")
         profile_path = self.require_file(".aidev/project/profile.yml")
         installed_version_path = self.require_file(".aidev/framework/VERSION")
@@ -63,16 +64,22 @@ class Doctor:
 
         if lock_path:
             lock_text = read_text(lock_path)
-            if "replace-at-install" in lock_text or "replace-after-merge" in lock_text:
+            if "replace-at-install" in lock_text or "replace-with-sha256" in lock_text:
                 self.warn("framework.lockに導入用placeholderが残っています")
 
-        self.check_managed_file("AGENTS.md", lock_version)
-        self.check_managed_file("CLAUDE.md", lock_version)
+        lock_text = read_text(lock_path) if lock_path else ""
+        self.check_managed_file("AGENTS.md", lock_version, lock_text)
+        self.check_managed_file("CLAUDE.md", lock_version, lock_text)
+        self.check_skill_installation()
+
+        if installation_only:
+            return self.report()
 
         paths = profile_paths(read_text(profile_path)) if profile_path else {}
         spec_dir = self.root / paths.get("specs", ".aidev/specs")
         work_item_dir = self.root / paths.get("work_items", ".aidev/work-items")
         closure_dir = self.root / paths.get("closures", ".aidev/closures")
+        verification_dir = self.root / paths.get("verification", ".aidev/verification")
         test_dirs = [self.root / item for item in paths.get("tests", ["tests"])]
 
         specs, all_acs = self.read_specs(spec_dir)
@@ -80,10 +87,15 @@ class Doctor:
         self.compare_ac_sets(all_acs, assigned_acs, "Work Item")
 
         test_acs = self.read_test_references(test_dirs)
-        self.compare_ac_sets(all_acs, test_acs, "テストソース")
+        verification_acs = self.read_verification_references(verification_dir)
+        source = "テストまたはVerification Record" if verification_acs else "テストソース"
+        self.compare_ac_sets(all_acs, test_acs | verification_acs, source)
 
         self.read_closures(closure_dir, specs, work_items)
 
+        return self.report()
+
+    def report(self) -> int:
         for result in self.results:
             print(f"[{result.level}] {result.message}")
 
@@ -92,7 +104,29 @@ class Doctor:
         print(f"\n結果：失敗{failures}件、警告{warnings}件")
         return 1 if failures else 0
 
-    def check_managed_file(self, name: str, lock_version: str | None) -> None:
+    def check_skill_installation(self) -> None:
+        canonical_root = self.root / ".aidev" / "framework" / "skills" / "universal"
+        if not canonical_root.is_dir():
+            self.fail(".aidev/framework/skills/universalがありません")
+            return
+        skill_names = sorted(path.name for path in canonical_root.iterdir() if path.is_dir())
+        if not skill_names:
+            self.fail("導入対象のUniversal Skillがありません")
+            return
+        for discovery in (".agents/skills", ".claude/skills"):
+            missing = [
+                name
+                for name in skill_names
+                if not (self.root / discovery / name / "SKILL.md").is_file()
+            ]
+            if missing:
+                self.fail(f"{discovery}に不足しているSkillがあります：{', '.join(missing)}")
+            else:
+                self.pass_(f"{discovery}にUniversal Skill {len(skill_names)}件があります")
+
+    def check_managed_file(
+        self, name: str, lock_version: str | None, lock_text: str
+    ) -> None:
         path = self.root / name
         if not path.is_file():
             self.fail(f"{name}がありません")
@@ -108,6 +142,19 @@ class Doctor:
                 f"{name}の管理ブロックversion {starts[0]}がlock {lock_version}と一致しません"
             )
             return
+        expected_hash = nested_scalar(lock_text, "managed_blocks", name)
+        if expected_hash and expected_hash.startswith("sha256:"):
+            start = MANAGED_START_RE.search(text)
+            end_marker = "<!-- aidev-managed:end -->"
+            end = text.find(end_marker, start.start() if start else 0)
+            if start is None or end == -1:
+                self.fail(f"{name}の管理ブロックをハッシュ検査できません")
+                return
+            block = text[start.start() : end + len(end_marker)]
+            actual_hash = "sha256:" + hashlib.sha256(block.encode("utf-8")).hexdigest()
+            if actual_hash != expected_hash:
+                self.fail(f"{name}の管理ブロックがlockのハッシュと一致しません")
+                return
         self.pass_(f"{name}にlock版と一致する管理ブロックが1つあります")
 
     def read_specs(self, directory: Path) -> tuple[dict[str, Path], dict[str, Path]]:
@@ -210,6 +257,17 @@ class Doctor:
                 found.update(AC_RE.findall(text))
         if files_read:
             self.pass_(f"AC参照を探すためテストファイル{files_read}件を確認しました")
+        return found
+
+    def read_verification_references(self, directory: Path) -> set[str]:
+        if not directory.is_dir():
+            return set()
+        found: set[str] = set()
+        files = sorted(directory.glob("*.md"))
+        for path in files:
+            found.update(AC_RE.findall(read_text(path)))
+        if files:
+            self.pass_(f"Verification Record {len(files)}件のAC参照を確認しました")
         return found
 
     def compare_ac_sets(self, expected: dict[str, Path], actual: set[str], source: str) -> None:
@@ -377,11 +435,16 @@ def relative_to_root(path: Path, root: Path) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="AI Development Framework RC2導入プロジェクトの構造を検査します。"
+        description="AI Development Framework RC3導入プロジェクトの構造を検査します。"
+    )
+    parser.add_argument(
+        "--installation-only",
+        action="store_true",
+        help="Feature成果物を要求せず導入状態だけを検査する",
     )
     parser.add_argument("project", nargs="?", default=".", help="対象プロジェクトのルート")
     args = parser.parse_args()
-    return Doctor(Path(args.project)).run()
+    return Doctor(Path(args.project)).run(installation_only=args.installation_only)
 
 
 if __name__ == "__main__":

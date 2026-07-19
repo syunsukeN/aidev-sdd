@@ -1,17 +1,18 @@
-# RC2の手動更新
+# RC3の更新
 
 ## ゴール
 
 プロジェクト所有の指示を上書きせず、ローカル変更を隠さずに、対象プロジェクトを新しい固定版へ更新します。
 
-## ルール
+## 手順
 
-1. 対象プロジェクトの作業ツリーがクリーンな状態で専用ブランチを作り、現在のlockを記録する。
-2. 導入済み`.aidev/framework/`と、lockに記録されたreleaseを比較する。ローカル変更があれば更新を止め、所属先を判断する。
-3. `.aidev/framework/`だけを新しいrelease snapshotへ置き換える。
-4. 新しいCanonical Skillから`.agents/skills/`と`.claude/skills/`を更新する。
-5. `AGENTS.md`と`CLAUDE.md`は管理マーカーの内側だけを更新する。外側を変更しない。
-6. `framework.lock`のversion、commit、installed_at、管理ブロック情報を更新する。
-7. doctorと小さな評価ケースを1件実行してから通常利用する。
+1. 対象プロジェクトの作業ツリーを確認し、専用ブランチを作る。
+2. 現在の`.aidev/framework.lock`と導入済みスナップショットを記録する。
+3. 更新先releaseの`./scripts/install /path/to/target-project`を実行する。
+4. `./scripts/check-installation /path/to/target-project`を実行する。
+5. フレームワーク、Skill、管理ブロック、lockの差分をレビューする。
+6. 小さな評価ケースを1件実行してから通常利用する。
 
-管理ブロックに人間の変更がある場合は、自動上書きしません。差分を示し、人間の判断を求めます。
+Installerは既存Project Profileと管理ブロック外の文章を保ちます。壊れたマーカー、複数ブロック、管理ブロックの手動変更を検出した場合は自動更新しません。エラーを解消するときも、プロジェクト所有の文章を管理ブロック内へ移動しないでください。
+
+導入済み`.aidev/framework/`やSkillコピーにローカル変更がある場合は、更新前にフレームワーク共通変更かプロジェクト固有変更かを判断します。RC3 Installerはその判断を自動化しません。

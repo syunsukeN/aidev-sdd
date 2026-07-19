@@ -23,6 +23,9 @@ framework:
   commit: abc123
 """)
         self.write(root, ".aidev/framework/VERSION", "0.1.0-rc.2\n")
+        self.write(root, ".aidev/framework/skills/universal/example/SKILL.md", "# Skill\n")
+        self.write(root, ".agents/skills/example/SKILL.md", "# Skill\n")
+        self.write(root, ".claude/skills/example/SKILL.md", "# Skill\n")
         self.write(root, ".aidev/project/profile.yml", """\
 paths:
   specs: .aidev/specs
@@ -119,6 +122,25 @@ Duplicate ID.
         result = self.run_doctor(root)
         self.assertEqual(result.returncode, 1)
         self.assertIn("AC-ID AC-F001-01が重複しています", result.stdout)
+
+    def test_verification_record_can_cover_non_automated_ac(self) -> None:
+        root = self.make_project()
+        (root / "tests/feature_test.py").unlink()
+        self.write(root, ".aidev/verification/VERIFY-F001-01.md", """\
+---
+id: VERIFY-F001-01
+acceptance_criteria:
+  - AC-F001-01
+---
+# Verification
+
+## Why Automation Is Not Practical
+
+External physical device behavior.
+""")
+        result = self.run_doctor(root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Verification Record 1件", result.stdout)
 
 
 if __name__ == "__main__":

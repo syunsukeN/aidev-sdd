@@ -13,6 +13,9 @@ Verifierは1つの役割ですが、3つの実行に分けます。それぞれ�
 ### 確認すること
 
 - Objective、Scope、Out of Scopeが矛盾していない。
+- Specification Basisが証拠に合っている。
+- Observed BehaviorとExpected Behavior、FactsとDecisionsとAssumptionsが混同されていない。
+- 人間の回答後に影響範囲が再調査されている。
 - blockingの質問が解決している。
 - RequirementsとACが曖昧でなく、テスト可能である。
 - 正常、失敗、境界値、認可、必要な性能条件が扱われている。
@@ -37,7 +40,7 @@ Verifierは1つの役割ですが、3つの実行に分けます。それぞれ�
 
 ### 出力
 
-- AC-IDを参照する受入テストまたは契約テスト
+- AC-IDを参照する受入テスト、契約テスト、または自動化不能の理由を持つVerification Record
 - 各テストが実装前に意図した理由で失敗した記録
 - Work Itemを独立検証できない場合の指摘
 

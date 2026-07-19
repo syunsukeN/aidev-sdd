@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""AI Development Frameworkの固定スナップショットを安全に導入する。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+FRAMEWORK_DIRECTORIES = (
+    "adapters",
+    "core",
+    "distribution",
+    "docs",
+    "eval",
+    "scripts",
+    "skills",
+    "templates",
+)
+MANAGED_FILES = ("AGENTS.md", "CLAUDE.md")
+START_RE = re.compile(r"<!--\s*aidev-managed:start\s+version=([^\s>]+)\s*-->")
+END_RE = re.compile(r"<!--\s*aidev-managed:end\s*-->")
+
+
+class InstallError(RuntimeError):
+    """安全に自動導入できない場合のエラー。"""
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def canonical_block(source: Path, name: str) -> str:
+    path = source / "distribution" / "managed-blocks" / name
+    if not path.is_file():
+        raise InstallError(f"配布用管理ブロックがありません：{path}")
+    return read_text(path).strip()
+
+
+def managed_range(text: str, name: str) -> tuple[int, int] | None:
+    starts = list(START_RE.finditer(text))
+    ends = list(END_RE.finditer(text))
+    raw_starts = text.count("aidev-managed:start")
+    raw_ends = text.count("aidev-managed:end")
+
+    if raw_starts != len(starts) or raw_ends != len(ends):
+        raise InstallError(f"{name}に壊れたaidev管理マーカーがあります")
+    if not starts and not ends:
+        return None
+    if len(starts) != 1 or len(ends) != 1:
+        raise InstallError(f"{name}には完全なaidev管理ブロックが1つだけ必要です")
+    if starts[0].start() >= ends[0].start():
+        raise InstallError(f"{name}のaidev管理マーカーの順序が壊れています")
+    return starts[0].start(), ends[0].end()
+
+
+def digest(block: str) -> str:
+    return "sha256:" + hashlib.sha256(block.encode("utf-8")).hexdigest()
+
+
+def lock_managed_hash(lock_text: str, name: str) -> str | None:
+    in_managed_blocks = False
+    for line in lock_text.splitlines():
+        if line == "managed_blocks:":
+            in_managed_blocks = True
+            continue
+        if in_managed_blocks and line and not line.startswith((" ", "\t")):
+            break
+        if in_managed_blocks:
+            match = re.match(rf"^\s+{re.escape(name)}:\s*(\S+)\s*$", line)
+            if match:
+                return match.group(1)
+    return None
+
+
+def nested_scalar(text: str, parent: str, child: str) -> str | None:
+    in_parent = False
+    for line in text.splitlines():
+        if line == f"{parent}:":
+            in_parent = True
+            continue
+        if in_parent and line and not line.startswith((" ", "\t")):
+            break
+        if in_parent:
+            match = re.match(rf"^\s+{re.escape(child)}:\s*(.+?)\s*$", line)
+            if match:
+                return match.group(1).strip("\"'")
+    return None
+
+
+def validate_managed_file(
+    path: Path, canonical: str, expected_hash: str | None
+) -> tuple[str, tuple[int, int] | None]:
+    text = read_text(path) if path.is_file() else ""
+    block_range = managed_range(text, path.name)
+    if block_range is None:
+        return text, None
+
+    start, end = block_range
+    current = text[start:end]
+    if expected_hash and expected_hash.startswith("sha256:"):
+        if digest(current) != expected_hash:
+            raise InstallError(
+                f"{path.name}の管理ブロックが導入後に変更されています。自動上書きしません"
+            )
+    elif current != canonical:
+        raise InstallError(
+            f"{path.name}の管理ブロックを検証するハッシュがありません。内容を確認してから再実行してください"
+        )
+    return text, block_range
+
+
+def merge_managed_block(
+    original: str, block_range: tuple[int, int] | None, canonical: str
+) -> str:
+    if block_range is not None:
+        start, end = block_range
+        return original[:start] + canonical + original[end:]
+    if not original:
+        return canonical + "\n"
+    separator = "" if original.endswith("\n\n") else ("\n" if original.endswith("\n") else "\n\n")
+    return original + separator + canonical + "\n"
+
+
+def source_commit(source: Path) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "HEAD"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return result.stdout.strip() if result.returncode == 0 else "release-archive"
+
+
+def copy_tree(source: Path, destination: Path) -> None:
+    if source.resolve() == destination.resolve():
+        return
+    shutil.copytree(
+        source,
+        destination,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
+    )
+
+
+def render_lock(
+    version: str, commit: str, installed_at: str, managed_hashes: dict[str, str]
+) -> str:
+    return f"""schema_version: 1
+framework:
+  repository: aidev-sdd
+  version: {version}
+  commit: {commit}
+  installed_at: {installed_at}
+
+managed_blocks:
+  AGENTS.md: {managed_hashes['AGENTS.md']}
+  CLAUDE.md: {managed_hashes['CLAUDE.md']}
+"""
+
+
+def install(source: Path, target: Path) -> None:
+    source = source.resolve()
+    target = target.resolve()
+    version_path = source / "VERSION"
+    if not version_path.is_file():
+        raise InstallError(f"VERSIONがありません：{version_path}")
+    version = read_text(version_path).strip()
+
+    lock_path = target / ".aidev" / "framework.lock"
+    old_lock = read_text(lock_path) if lock_path.is_file() else ""
+    blocks = {name: canonical_block(source, name) for name in MANAGED_FILES}
+
+    # すべての安全検査を、対象プロジェクトへ書き込む前に完了する。
+    managed_inputs: dict[str, tuple[str, tuple[int, int] | None]] = {}
+    for name in MANAGED_FILES:
+        managed_inputs[name] = validate_managed_file(
+            target / name,
+            blocks[name],
+            lock_managed_hash(old_lock, name),
+        )
+
+    framework_root = target / ".aidev" / "framework"
+    for directory in FRAMEWORK_DIRECTORIES:
+        copy_tree(source / directory, framework_root / directory)
+    framework_root.mkdir(parents=True, exist_ok=True)
+    installed_version_path = framework_root / "VERSION"
+    if version_path.resolve() != installed_version_path.resolve():
+        shutil.copy2(version_path, installed_version_path)
+
+    profile_path = target / ".aidev" / "project" / "profile.yml"
+    if not profile_path.exists():
+        profile_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            source / "distribution" / "project" / ".aidev" / "project" / "profile.yml",
+            profile_path,
+        )
+
+    for relative in (
+        ".aidev/specs",
+        ".aidev/work-items",
+        ".aidev/closures",
+        ".aidev/verification",
+        ".aidev/learning-candidates",
+    ):
+        (target / relative).mkdir(parents=True, exist_ok=True)
+
+    universal_skills = source / "skills" / "universal"
+    for discovery_root in (target / ".agents" / "skills", target / ".claude" / "skills"):
+        discovery_root.mkdir(parents=True, exist_ok=True)
+        for skill in universal_skills.iterdir():
+            if skill.is_dir():
+                copy_tree(skill, discovery_root / skill.name)
+
+    for name in MANAGED_FILES:
+        original, block_range = managed_inputs[name]
+        merged = merge_managed_block(original, block_range, blocks[name])
+        path = target / name
+        if not path.is_file() or read_text(path) != merged:
+            path.write_text(merged, encoding="utf-8")
+
+    previous_version = nested_scalar(old_lock, "framework", "version")
+    previous_commit = nested_scalar(old_lock, "framework", "commit")
+    previous_installed_at = nested_scalar(old_lock, "framework", "installed_at")
+    installed_at = (
+        previous_installed_at
+        if previous_version == version and previous_installed_at
+        else datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    )
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    commit = (
+        previous_commit
+        if source == framework_root.resolve() and previous_commit
+        else source_commit(source)
+    )
+    lock_text = render_lock(
+        version,
+        commit,
+        installed_at,
+        {name: digest(blocks[name]) for name in MANAGED_FILES},
+    )
+    if not lock_path.is_file() or read_text(lock_path) != lock_text:
+        lock_path.write_text(lock_text, encoding="utf-8")
+
+    print(f"AI Development Framework {version}を{target}へ導入しました")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="既存のプロジェクト指示を保ったままAI Development Frameworkを導入します。"
+    )
+    parser.add_argument("project", nargs="?", default=".", help="対象プロジェクトのルート")
+    args = parser.parse_args()
+    source = Path(__file__).resolve().parents[1]
+    try:
+        install(source, Path(args.project))
+    except (InstallError, OSError) as error:
+        print(f"[FAIL] {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

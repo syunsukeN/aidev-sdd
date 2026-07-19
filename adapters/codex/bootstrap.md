@@ -8,6 +8,7 @@
 - ルート`AGENTS.md`へ、配布された管理ブロックだけを追加する。
 - Universal Skillを`.agents/skills/<skill-name>/SKILL.md`へ導入する。
 - 固定版フレームワークを`.aidev/framework/`へ配置する。
+- 挙動変更では、調査結果の提示と回答後の再調査を含むSpecification Loopを完了する。
 
 Codexには、Claudeの`@path`と同等なフレームワーク用Markdownインポート構文がありません。そのため、管理ブロックへ常時必要な最小契約を書き、タスク固有の詳細はSkillから読み込みます。
 
