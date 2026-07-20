@@ -99,7 +99,7 @@ Feature Changeを開始します。
 .claude/skills/  Claude用
 ```
 
-InstallerがCanonical Skillを両方へ同期します。各Skillの正本は引き続き`skills/universal/`です。
+Installerが導入・更新時にCanonical Skillを両方へコピーします。各Skillの正本は引き続き`skills/universal/`です。
 
 ## 公式仕様へのリンク
 
