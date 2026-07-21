@@ -1,7 +1,7 @@
 schema_version: 1
 framework:
   repository: aidev-sdd
-  version: 0.1.0-rc.4.1
+  version: 0.2.0-rc.1
   commit: replace-at-install
   installed_at: replace-at-install
 

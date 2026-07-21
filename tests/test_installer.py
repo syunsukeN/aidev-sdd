@@ -50,6 +50,7 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("sha256:", lock)
         self.assertIn("managed_files:", lock)
         self.assertTrue((root / ".aidev/verification").is_dir())
+        self.assertTrue((root / ".aidev/change-control").is_dir())
         self.assertTrue((root / ".aidev/framework/scripts/aidev").is_file())
 
     def test_update_removes_only_files_managed_by_the_previous_snapshot(self) -> None:
