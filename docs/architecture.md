@@ -2,21 +2,21 @@
 
 ## 目的
 
-AIDev SDD v0.2はcc-sddの実行能力を置き換えません。cc-sdd成果物を入力にする薄いAdapterと、実装前後のGateだけを所有します。
+AIDev SDD v0.3はcc-sddの実行能力を置き換えません。cc-sdd成果物を入力にする薄いAdapterと、実装前後のGate、検証可能なChange Packetだけを所有します。
 
 ```text
 cc-sdd                                      AIDev SDD
 
-requirements.md ─┐
-design.md ────────┼─> validate ─> approval.json ─> approve
-tasks.md ─────────┘                                  │
-                                                    │ approved revision
+requirements.md ─┐                         ┌─> provenance.json ─┐
+design.md ────────┼─> validate ────────────┤                    ├─> approve
+tasks.md ─────────┘                         └─> approval.json ───┘      │
+                                                                     │ approved revisions
 cc-sdd implementation <─────────────────────────────┘
         │
         ├─ tasks.md progress
         └─ test / CI / manual evidence
                     │
-Verification Record ──> close ──> Closure Note
+Verification Record ──> close ──> Closure Note ──> attest ──> Change Packet
 ```
 
 ## 正本と派生成果物
@@ -27,8 +27,10 @@ Verification Record ──> close ──> Closure Note
 | `.kiro/specs/<spec>/design.md` | cc-sdd | 設計・境界・依存関係の正本 |
 | `.kiro/specs/<spec>/tasks.md` | cc-sdd | 実装計画と進捗の正本 |
 | `.aidev/change-control/<spec>/approval.json` | AIDev SDD | 仕様根拠、承認者、承認revision、状態 |
+| `.aidev/change-control/<spec>/provenance.json` | AIDev SDD＋人間 | ACごとの由来、参照元、人間判断 |
 | `.aidev/verification/**/*.md` | プロジェクト | ACに対応する実行証拠 |
 | `.aidev/closures/<spec>.md` | AIDev SDD | 承認・実装・検証を照合した完了記録 |
+| `.aidev/changes/<spec>/manifest.json` | AIDev SDD | 上記成果物とローカル証拠をhashで結ぶChange Packet |
 
 AIDev SDDはcc-sdd成果物を独自Specへコピーしません。内容のコピーは同期ずれを作るためです。
 
@@ -44,6 +46,9 @@ AIDev SDDはcc-sdd成果物を独自Specへコピーしません。内容のコ�
 - 必須タスク完了判定
 - Verification Recordの状態・カバレッジ・証拠参照検査
 - Closure Note生成
+- Claim Provenanceの生成、構造検査、承認revision固定
+
+`scripts/aidev_attestation.py`はClosure後だけ動作し、Change Packetの生成と再検証を担当します。cc-sddの実装処理には介入しません。
 
 cc-sddのプロンプト、Skill、テンプレート、Agent制御は読み替えたり改変したりしません。
 
@@ -75,9 +80,12 @@ unvalidated
   └─ validate success ─> ready_for_approval
                            └─ approve by decision maker ─> approved
                                                                └─ close gates pass ─> closed
+                                                                                         └─ attest ─> packet
 ```
 
 `ready_for_approval`でSpecが変わると`approve`は失敗し、再validateが必要です。`approved`後に意味内容が変わるとvalidate、status、closeでrevision mismatchを検出します。
+
+Claim Provenanceも同じ規則です。validate後にclaimの由来を直した場合は再validateが必要で、approve後の変更は`provenance_mismatch`として停止します。
 
 ## Acceptance Criteriaと証拠
 
@@ -90,6 +98,21 @@ Closureの証拠として有効なのは次を満たす記録だけです。
 - 実行者、タイムゾーン付き日時、対象revisionが具体的である
 - ローカルの実在パス、または`https:`、`run:`、`ci:`、`git:`参照を持つ
 - 不明なAcceptance Criteriaを参照しない
+
+## Change Packet
+
+Manifestは次のファイルについて、相対パス、役割、byte数、SHA-256を保存します。
+
+- cc-sddの3成果物と任意の`spec.json`
+- `approval.json`と`provenance.json`
+- Verification Recordとローカルevidence
+- Closure Note
+
+さらにclaimごとに「statement → origin → decision → Verification Record → evidence」の対応を保存します。Git環境では、全Verification Recordが同じ検証対象commitを参照すること、そのcommit以降にガバナンス成果物以外の実装変更がないことを検査します。
+
+Manifest自身の`attestation_digest`は偶発的な破損や通常の変更検知を目的とします。秘密鍵による署名ではないため、攻撃者によるManifest再生成や承認者の本人性までは保証しません。本人性・否認防止が必要な場合は署名付きcommitや認証済みPRレビューを信頼の起点にします。
+
+外部URL、CI Run、Git参照は内容を取得せず、参照文字列だけを固定します。この制約があるGit版Packetは`complete_with_external_references`になり、検証時にも警告します。Gitを固定しない例外は`unversioned`系の状態になり、完全なPacketと区別します。
 
 ## 互換境界
 

@@ -57,6 +57,14 @@ class CCSDDSpec:
     acceptance_criteria: tuple[AcceptanceCriterion, ...]
 
 
+@dataclass(frozen=True)
+class VerificationRecord:
+    path: Path
+    criteria: tuple[str, ...]
+    evidence: tuple[str, ...]
+    metadata: dict[str, object]
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -82,6 +90,13 @@ def control_path(
 ) -> Path:
     ensure_spec_name(name)
     return root / configured / name / "approval.json"
+
+
+def provenance_path(
+    root: Path, name: str, configured: str = ".aidev/change-control"
+) -> Path:
+    ensure_spec_name(name)
+    return root / configured / name / "provenance.json"
 
 
 def closure_path(root: Path, name: str, configured: str = ".aidev/closures") -> Path:
@@ -239,6 +254,167 @@ def spec_revision(spec: CCSDDSpec) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def canonical_json_revision(data: dict[str, object]) -> str:
+    encoded = json.dumps(
+        data, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def provenance_revision(data: dict[str, object]) -> str:
+    return canonical_json_revision(data)
+
+
+def _read_json_object(path: Path, label: str) -> dict[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as error:
+        raise CCSDDError(f"{label}を読み取れません：{path}: {error}") from error
+    if not isinstance(data, dict):
+        raise CCSDDError(f"{label}がobjectではありません：{path}")
+    return data
+
+
+def read_provenance(path: Path) -> dict[str, object] | None:
+    if not path.is_file():
+        return None
+    data = _read_json_object(path, "Claim Provenance")
+    expected = {
+        "schema_version": 1,
+        "integration": "cc-sdd",
+        "spec": path.parent.name,
+    }
+    for key, value in expected.items():
+        if data.get(key) != value:
+            raise CCSDDError(
+                f"Claim Provenanceの{key}が不正です：{path}: {data.get(key)!r}"
+            )
+    return data
+
+
+def _write_json(path: Path, data: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _source_is_resolvable(root: Path, value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    normalized = value.strip()
+    if re.match(r"^(?:https?://|git:|ci:|run:)", normalized, re.IGNORECASE):
+        return True
+    relative = Path(normalized)
+    if relative.is_absolute():
+        return False
+    resolved = (root / relative).resolve()
+    return resolved.is_relative_to(root.resolve()) and resolved.exists()
+
+
+def _claim_errors(root: Path, spec: CCSDDSpec, data: dict[str, object]) -> list[str]:
+    claims = data.get("claims")
+    if not isinstance(claims, list):
+        return ["Claim Provenanceにclaims arrayがありません"]
+    expected = {criterion.id: criterion.text for criterion in spec.acceptance_criteria}
+    actual: dict[str, dict[str, object]] = {}
+    errors: list[str] = []
+    for claim in claims:
+        if not isinstance(claim, dict) or not isinstance(claim.get("id"), str):
+            errors.append("Claim ProvenanceにIDのないclaimがあります")
+            continue
+        claim_id = str(claim["id"])
+        if claim_id in actual:
+            errors.append(f"Claim Provenanceのclaim {claim_id}が重複しています")
+            continue
+        actual[claim_id] = claim
+        if claim.get("statement") != expected.get(claim_id):
+            errors.append(f"Claim Provenanceのclaim {claim_id}が現在のSpecと一致しません")
+        origin = claim.get("origin")
+        if not isinstance(origin, dict) or origin.get("type") not in ALLOWED_BASES:
+            errors.append(f"Claim Provenanceのclaim {claim_id}に有効なorigin.typeがありません")
+        else:
+            sources = origin.get("sources")
+            if not isinstance(sources, list) or not sources:
+                errors.append(f"Claim Provenanceのclaim {claim_id}にsourcesがありません")
+            elif any(not _source_is_resolvable(root, item) for item in sources):
+                errors.append(f"Claim Provenanceのclaim {claim_id}に解決不能なsourceがあります")
+        decision = claim.get("decision")
+        if not isinstance(decision, dict) or decision.get("status") not in {
+            "pending",
+            "ratified",
+        }:
+            errors.append(f"Claim Provenanceのclaim {claim_id}に有効なdecisionがありません")
+    missing = sorted(set(expected) - set(actual))
+    unknown = sorted(set(actual) - set(expected))
+    if missing:
+        errors.append("Claim ProvenanceにないAcceptance Criteria：" + ", ".join(missing))
+    if unknown:
+        errors.append("Claim Provenanceに不明なclaimがあります：" + ", ".join(unknown))
+    return errors
+
+
+def prepare_provenance(
+    *,
+    root: Path,
+    spec: CCSDDSpec,
+    basis: str,
+    specification_sources: list[str],
+    configured_controls: str,
+) -> tuple[Path, dict[str, object]]:
+    path = provenance_path(root, spec.name, configured_controls)
+    current = read_provenance(path)
+    previous: dict[str, dict[str, object]] = {}
+    if current and isinstance(current.get("claims"), list):
+        previous = {
+            str(item["id"]): item
+            for item in current["claims"]
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+    claims: list[dict[str, object]] = []
+    for criterion in spec.acceptance_criteria:
+        old = previous.get(criterion.id, {})
+        origin = old.get("origin")
+        if not isinstance(origin, dict):
+            origin = {"type": basis, "sources": list(specification_sources)}
+        decision = old.get("decision")
+        if not isinstance(decision, dict) or decision.get("status") != "pending":
+            decision = {"status": "pending", "by": None, "at": None}
+        claims.append(
+            {
+                "id": criterion.id,
+                "statement": criterion.text,
+                "origin": origin,
+                "decision": decision,
+            }
+        )
+    data: dict[str, object] = {
+        "schema_version": 1,
+        "integration": "cc-sdd",
+        "spec": spec.name,
+        "claims": claims,
+    }
+    errors = _claim_errors(root, spec, data)
+    if errors:
+        raise CCSDDError("Claim Provenanceが不正です：" + "、".join(errors))
+    _write_json(path, data)
+    return path, data
+
+
+def validated_provenance(
+    *, root: Path, spec: CCSDDSpec, configured_controls: str
+) -> tuple[Path, dict[str, object]]:
+    path = provenance_path(root, spec.name, configured_controls)
+    data = read_provenance(path)
+    if data is None:
+        raise CCSDDError(f"Claim Provenanceがありません：{path}")
+    errors = _claim_errors(root, spec, data)
+    if errors:
+        raise CCSDDError("Claim Provenanceが不正です：" + "、".join(errors))
+    return path, data
+
+
 def read_control(path: Path) -> dict[str, object] | None:
     if not path.is_file():
         return None
@@ -264,11 +440,7 @@ def read_control(path: Path) -> dict[str, object] | None:
 
 
 def write_control(path: Path, data: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    _write_json(path, data)
 
 
 def validate_for_control(
@@ -297,7 +469,22 @@ def validate_for_control(
     if current and current.get("status") in {"approved", "closed"}:
         if current.get("approved_revision") != revision:
             raise CCSDDError("承認後にcc-sdd Specの意味内容が変更されています")
-        return spec, path, current
+        if current.get("approved_provenance_revision"):
+            _, provenance = validated_provenance(
+                root=root, spec=spec, configured_controls=configured_controls
+            )
+            if current.get("approved_provenance_revision") != provenance_revision(
+                provenance
+            ):
+                raise CCSDDError("承認後にClaim Provenanceが変更されています")
+            return spec, path, current
+    provenance_file, provenance = prepare_provenance(
+        root=root,
+        spec=spec,
+        basis=basis,
+        specification_sources=specification_sources,
+        configured_controls=configured_controls,
+    )
     record: dict[str, object] = {
         "schema_version": 1,
         "integration": "cc-sdd",
@@ -306,6 +493,8 @@ def validate_for_control(
         "specification_basis": basis,
         "specification_sources": specification_sources,
         "candidate_revision": revision,
+        "candidate_provenance_revision": provenance_revision(provenance),
+        "provenance": provenance_file.relative_to(root).as_posix(),
         "artifacts": list(ARTIFACT_NAMES),
         "validated_at": utc_now(),
         "approved_by": None,
@@ -337,12 +526,35 @@ def approve_control(
     revision = spec_revision(spec)
     if record.get("candidate_revision") != revision:
         raise CCSDDError("validate後にcc-sdd Specが変更されています。再度validateしてください")
+    _, provenance = validated_provenance(
+        root=root, spec=spec, configured_controls=configured_controls
+    )
+    candidate_provenance = provenance_revision(provenance)
+    if record.get("candidate_provenance_revision") != candidate_provenance:
+        raise CCSDDError(
+            "validate後にClaim Provenanceが変更されています。内容を確認して再度validateしてください"
+        )
+    approved_at = utc_now()
+    claims = provenance.get("claims")
+    if not isinstance(claims, list):
+        raise CCSDDError("Claim Provenanceにclaims arrayがありません")
+    for claim in claims:
+        if isinstance(claim, dict):
+            claim["decision"] = {
+                "status": "ratified",
+                "by": approver,
+                "at": approved_at,
+            }
+    provenance_file = provenance_path(root, name, configured_controls)
+    _write_json(provenance_file, provenance)
+    approved_provenance = provenance_revision(provenance)
     record.update(
         {
             "status": "approved",
             "approved_by": approver,
-            "approved_at": utc_now(),
+            "approved_at": approved_at,
             "approved_revision": revision,
+            "approved_provenance_revision": approved_provenance,
         }
     )
     write_control(path, record)
@@ -418,7 +630,7 @@ def _resolvable_evidence(root: Path, value: object) -> bool:
     if relative.is_absolute():
         return False
     resolved = (root / relative).resolve()
-    return resolved.is_relative_to(root.resolve()) and resolved.exists()
+    return resolved.is_relative_to(root.resolve()) and resolved.is_file()
 
 
 def verification_coverage(
@@ -426,10 +638,10 @@ def verification_coverage(
     name: str,
     expected_criteria: set[str],
     configured_verification: str,
-) -> tuple[set[str], list[Path], list[str]]:
+) -> tuple[set[str], list[VerificationRecord], list[str]]:
     directory = root / configured_verification
     covered: set[str] = set()
-    records: list[Path] = []
+    records: list[VerificationRecord] = []
     errors: list[str] = []
     if not directory.is_dir():
         return covered, records, [f"Verification Recordディレクトリがありません：{directory}"]
@@ -437,7 +649,6 @@ def verification_coverage(
         metadata = _frontmatter(path.read_text(encoding="utf-8"))
         if metadata.get("feature_spec") != name:
             continue
-        records.append(path)
         valid = True
         criteria = metadata.get("acceptance_criteria")
         if not isinstance(criteria, list) or not criteria:
@@ -469,6 +680,14 @@ def verification_coverage(
             valid = False
         if valid:
             covered.update(str(item) for item in criteria)
+            records.append(
+                VerificationRecord(
+                    path=path,
+                    criteria=tuple(str(item) for item in criteria),
+                    evidence=tuple(str(item) for item in evidence),
+                    metadata=metadata,
+                )
+            )
     if not records:
         errors.append(f"{name}を参照するVerification Recordがありません")
     return covered, records, errors
@@ -492,7 +711,7 @@ def render_closure(
     *,
     spec: CCSDDSpec,
     approval: dict[str, object],
-    records: list[Path],
+    records: list[VerificationRecord],
     root: Path,
 ) -> str:
     closed_at = utc_now()
@@ -503,8 +722,8 @@ def render_closure(
         for criterion in spec.acceptance_criteria
     )
     record_lines = "\n".join(
-        f"  - {json.dumps(path.relative_to(root).as_posix(), ensure_ascii=False)}"
-        for path in records
+        f"  - {json.dumps(record.path.relative_to(root).as_posix(), ensure_ascii=False)}"
+        for record in records
     )
     return f"""---
 schema_version: 1
@@ -566,6 +785,14 @@ def close_control(
         raise CCSDDError("closeの前にvalidateとapproveを成功させてください")
     if approval.get("approved_revision") != spec_revision(spec):
         raise CCSDDError("承認後にcc-sdd Specの意味内容が変更されています")
+    if approval.get("approved_provenance_revision"):
+        _, provenance = validated_provenance(
+            root=root, spec=spec, configured_controls=configured_controls
+        )
+        if approval.get("approved_provenance_revision") != provenance_revision(
+            provenance
+        ):
+            raise CCSDDError("承認後にClaim Provenanceが変更されています")
     incomplete = incomplete_tasks(spec)
     if incomplete:
         raise CCSDDError(f"未完了の必須タスクがあります：{', '.join(incomplete)}")

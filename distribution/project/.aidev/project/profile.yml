@@ -12,6 +12,7 @@ decision_makers:
 paths:
   cc_sdd_specs: .kiro/specs
   change_controls: .aidev/change-control
+  change_packets: .aidev/changes
   specs: .aidev/specs
   work_items: .aidev/work-items
   closures: .aidev/closures

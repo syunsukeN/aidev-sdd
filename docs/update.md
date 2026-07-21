@@ -1,4 +1,4 @@
-# AIDev SDD 0.2の更新
+# AIDev SDD 0.3の更新
 
 ## ゴール
 
@@ -17,4 +17,6 @@ Installerは既存Project Profileと管理ブロック外の文章を保ちま�
 
 導入済み`.aidev/framework/`やSkillコピーにローカル変更がある場合は、更新前にフレームワーク共通変更かプロジェクト固有変更かを判断します。Installerはその判断を自動化しません。
 
-v0.1から更新しても既存`.aidev/project/profile.yml`は上書きされません。v0.2のcc-sdd連携は設定がない場合に`.kiro/specs`、`.aidev/change-control`、`hybrid`を既定値として使います。明示的に管理する場合は、最新の`templates/project-profile.yml`から`paths.cc_sdd_specs`、`paths.change_controls`、`cc_sdd.default_specification_basis`を既存Profileへ追加してください。
+旧版から更新しても既存`.aidev/project/profile.yml`は上書きされません。cc-sdd連携は設定がない場合に`.kiro/specs`、`.aidev/change-control`、`.aidev/changes`、`hybrid`を既定値として使います。明示的に管理する場合は、最新の`templates/project-profile.yml`から`paths.cc_sdd_specs`、`paths.change_controls`、`paths.change_packets`、`cc_sdd.default_specification_basis`を既存Profileへ追加してください。
+
+v0.2で承認済みのChange Controlには`approved_provenance_revision`がないため、そのままClosure互換は維持しますが、Change Packetは生成できません。`validate`と`approve`をやり直してClaim Provenanceを人間が確認してください。

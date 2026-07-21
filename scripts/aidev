@@ -16,10 +16,14 @@ from aidev_cc_sdd import (
     control_path,
     is_cc_sdd_spec,
     load_and_validate_spec,
+    provenance_path,
+    provenance_revision,
     read_control,
+    read_provenance,
     spec_revision as cc_sdd_spec_revision,
     validate_for_control,
 )
+from aidev_attestation import create_attestation, verify_attestation
 from aidev_spec import ALLOWED_BASES, specification_revision, validate_spec
 
 
@@ -135,6 +139,7 @@ def cc_sdd_paths(profile: str) -> dict[str, str]:
             profile, "paths", "verification", ".aidev/verification"
         ),
         "closures": nested_path(profile, "paths", "closures", ".aidev/closures"),
+        "packets": nested_path(profile, "paths", "change_packets", ".aidev/changes"),
     }
 
 
@@ -282,6 +287,16 @@ def command_status(args: argparse.Namespace, root: Path, profile: str) -> int:
         if spec and not errors and record and record.get("approved_revision"):
             if record.get("approved_revision") != cc_sdd_spec_revision(spec):
                 state += ":revision_mismatch"
+            elif record.get("approved_provenance_revision"):
+                provenance = read_provenance(
+                    provenance_path(root, args.feature_id, integration["controls"])
+                )
+                if (
+                    provenance is None
+                    or record.get("approved_provenance_revision")
+                    != provenance_revision(provenance)
+                ):
+                    state += ":provenance_mismatch"
         elif errors:
             state = "invalid"
         print(f"{args.feature_id}\t{state}\t{revision}")
@@ -414,6 +429,43 @@ def command_close(args: argparse.Namespace, root: Path, profile: str) -> int:
     return 0
 
 
+def command_attest(args: argparse.Namespace, root: Path, profile: str) -> int:
+    integration = cc_sdd_paths(profile)
+    if not is_cc_sdd_spec(root, args.feature_id, integration["specs"]):
+        raise CLIError(
+            f"cc-sdd Specがありません：{root / integration['specs'] / args.feature_id}"
+        )
+    path, warnings = create_attestation(
+        root=root,
+        name=args.feature_id,
+        configured_specs=integration["specs"],
+        configured_controls=integration["controls"],
+        configured_verification=integration["verification"],
+        configured_closures=integration["closures"],
+        configured_packets=integration["packets"],
+        allow_unversioned=args.allow_unversioned,
+    )
+    for warning in warnings:
+        print(f"[WARN] {warning}", file=sys.stderr)
+    print(f"attested\t{args.feature_id}\t{path}")
+    return 0
+
+
+def command_verify_attestation(
+    args: argparse.Namespace, root: Path, profile: str
+) -> int:
+    integration = cc_sdd_paths(profile)
+    path, warnings = verify_attestation(
+        root=root,
+        name=args.feature_id,
+        configured_packets=integration["packets"],
+    )
+    for warning in warnings:
+        print(f"[WARN] {warning}", file=sys.stderr)
+    print(f"verified\t{args.feature_id}\t{path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="AIDev SDD Change Control CLI")
     parser.add_argument("--project", default=".", help="対象プロジェクトのルート")
@@ -447,6 +499,21 @@ def build_parser() -> argparse.ArgumentParser:
         "close", help="承認revision、完了タスク、検証証拠を照合して変更を閉じる"
     )
     close.add_argument("feature_id")
+
+    attest = subparsers.add_parser(
+        "attest", help="Closure済み変更をhash付きChange Packetとして固定する"
+    )
+    attest.add_argument("feature_id")
+    attest.add_argument(
+        "--allow-unversioned",
+        action="store_true",
+        help="検証用の非Git環境でGit revisionなしのPacket作成を許可する",
+    )
+
+    verify = subparsers.add_parser(
+        "verify-attestation", help="Change Packetと収録ファイルの改ざんを検査する"
+    )
+    verify.add_argument("feature_id")
     return parser
 
 
@@ -461,6 +528,8 @@ def main() -> int:
             "validate": command_validate,
             "approve": command_approve,
             "close": command_close,
+            "attest": command_attest,
+            "verify-attestation": command_verify_attestation,
         }
         return handlers[args.command](args, root, profile)
     except (CLIError, CCSDDError, OSError) as error:

@@ -19,6 +19,27 @@
 
 ```text
 .aidev/change-control/account-lock/approval.json
+.aidev/change-control/account-lock/provenance.json
+```
+
+`provenance.json`にはAcceptance Criteriaごとに、由来の種類と参照元が作られます。Project Profileから継承した値が正しくないclaimは修正します。
+
+```json
+{
+  "id": "1.1",
+  "statement": "When five failures occur, the system shall lock the account",
+  "origin": {
+    "type": "hybrid",
+    "sources": ["README.md", "tests/account_lock_test.py"]
+  },
+  "decision": {"status": "pending", "by": null, "at": null}
+}
+```
+
+修正した場合は、承認候補のhashへ反映するため再度`validate`します。
+
+```bash
+./.aidev/framework/scripts/aidev --project . validate account-lock
 ```
 
 この時点の状態は`ready_for_approval`です。Specification BasisはProject Profileの既定値を使用します。正式仕様がなくコードやテストから再構成した場合は、明示的に指定できます。
@@ -37,7 +58,7 @@
   approve account-lock --by project-owner
 ```
 
-承認者は`.aidev/project/profile.yml`の`decision_makers`に必要です。承認対象のrevision、承認者、承認日時が`approval.json`へ記録されます。
+承認者は`.aidev/project/profile.yml`の`decision_makers`に必要です。SpecとClaim Provenanceの承認revision、承認者、承認日時が`approval.json`へ記録され、各claimのdecisionが`ratified`になります。
 
 ## 3. cc-sddで実装する
 
@@ -72,7 +93,7 @@ status: completed
 result: passed
 executed_by: verifier@example.com
 executed_at: 2026-07-21T12:00:00+09:00
-source_revision: abc123
+source_revision: git:0123456789abcdef0123456789abcdef01234567
 evidence:
   - tests/account_lock_test.py
 ```
@@ -93,3 +114,33 @@ evidence:
 - 必須タスクが未完了である
 - Verification Recordがない、未実行、失敗、または証拠参照が解決できない
 - Acceptance Criteriaの一部が証拠で覆われていない
+
+## 6. Change Packetを固定する
+
+Verification Recordの`source_revision`には、検証した実装のGit commitを指定します。Closure後に次を実行します。
+
+```bash
+./.aidev/framework/scripts/aidev --project . attest account-lock
+```
+
+成功すると`.aidev/changes/account-lock/manifest.json`が作られます。Manifestは次を結び付けます。
+
+- cc-sddの仕様・設計・タスク
+- claimごとの由来と人間判断
+- 承認revision
+- Acceptance CriteriaとVerification Record
+- ローカル証拠ファイルのSHA-256
+- Closure Note
+- 検証対象とPacket生成時点のGit revision
+
+非Gitの一時検証環境だけは`--allow-unversioned`を指定できます。本番運用ではGit revisionを固定してください。
+
+## 7. Change Packetを再検証する
+
+共有後や時間が経った後に、Manifestと収録ファイルが一致するか確認します。
+
+```bash
+./.aidev/framework/scripts/aidev --project . verify-attestation account-lock
+```
+
+ローカル証拠や承認記録などが1 byteでも変わると失敗します。外部URLやCI Runは参照文字列だけを固定するため、参照先の内容は別途確認が必要です。

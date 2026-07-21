@@ -79,6 +79,7 @@
 
 ## 変更履歴
 
+- `0.3.0-rc.1`：Acceptance Criteria単位のClaim Provenance、証拠ファイルhash、Git revision整合性、Change Packetの`attest`と`verify-attestation`を追加。
 - `0.2.0-rc.1`：cc-sdd単一Spec Adapter、revision承認、証拠ベースClosure、QuickstartとArchitectureを追加。
 
 - `0.1.0-rc.1`：実プロジェクト検証用の最初の固定契約。

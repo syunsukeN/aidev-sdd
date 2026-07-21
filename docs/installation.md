@@ -1,4 +1,4 @@
-# AIDev SDD 0.2の導入
+# AIDev SDD 0.3の導入
 
 ## ゴール
 
@@ -21,7 +21,7 @@ Installerは次を行います。
 4. 既存`AGENTS.md`と`CLAUDE.md`の管理ブロック外を保ち、管理ブロックだけを追加または更新する。
 5. 管理ブロックのSHA-256と、導入したフレームワーク・Skillファイルの一覧を`.aidev/framework.lock`へ記録する。
 6. 前回のlockで管理され、新しい固定版から削除されたファイルだけを取り除く。プロジェクトが独自に追加したSkillは削除しない。
-7. Change Control、互換Spec、Work Item、Closure、Verification Record、Learning Candidate用ディレクトリを用意する。
+7. Change Control、Change Packet、互換Spec、Work Item、Closure、Verification Record、Learning Candidate用ディレクトリを用意する。
 
 同じ固定版で再実行しても、管理ファイルとlockの内容は変わりません。
 
@@ -53,6 +53,7 @@ target-project/
 │   ├── project/profile.yml
 │   ├── framework.lock
 │   ├── change-control/
+│   ├── changes/
 │   ├── specs/
 │   ├── work-items/
 │   ├── closures/
@@ -63,4 +64,4 @@ target-project/
 └── CLAUDE.md
 ```
 
-`check-installation`は版、lock、管理ブロック、管理ファイル一覧、Skill配置を検査します。固定スナップショット内の不足ファイルと管理外ファイルも失敗として扱います。cc-sdd SpecやClosureは要求しないため、導入直後に使用できます。Project Profileを合わせた後、Change Controlは`scripts/aidev validate/approve/close`で操作します。
+`check-installation`は版、lock、管理ブロック、管理ファイル一覧、Skill配置を検査します。固定スナップショット内の不足ファイルと管理外ファイルも失敗として扱います。cc-sdd SpecやClosureは要求しないため、導入直後に使用できます。Project Profileを合わせた後、Change Controlは`scripts/aidev validate/approve/close/attest/verify-attestation`で操作します。

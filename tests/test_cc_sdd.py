@@ -29,6 +29,7 @@ decision_makers:
 paths:
   cc_sdd_specs: .kiro/specs
   change_controls: .aidev/change-control
+  change_packets: .aidev/changes
   closures: .aidev/closures
   verification: .aidev/verification
 cc_sdd:
@@ -113,6 +114,14 @@ Contract tests cover locking and expiry.
             check=False,
         )
 
+    def run_git(self, root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(root), *arguments],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
     def approve(self, root: Path, name: str = "account-lock") -> str:
         validated = self.run_cli(root, "validate", name)
         self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
@@ -158,6 +167,13 @@ Both acceptance criteria passed in the account lock contract test.
 """,
         )
 
+    def close(self, root: Path, name: str = "account-lock") -> None:
+        self.approve(root, name)
+        self.complete_tasks(root, name)
+        self.write_verification(root, name)
+        result = self.run_cli(root, "close", name)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_validate_approve_and_close_cc_sdd_spec(self) -> None:
         root = self.make_project()
 
@@ -169,6 +185,21 @@ Both acceptance criteria passed in the account lock contract test.
         self.assertEqual(approval["integration"], "cc-sdd")
         self.assertEqual(approval["specification_basis"], "hybrid")
         self.assertEqual(approval["status"], "approved")
+        provenance_path = root / ".aidev/change-control/account-lock/provenance.json"
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        self.assertEqual([claim["id"] for claim in provenance["claims"]], ["1.1", "1.2"])
+        self.assertTrue(
+            all(
+                claim["decision"]["status"] == "ratified"
+                and claim["decision"]["by"] == "project-owner"
+                for claim in provenance["claims"]
+            )
+        )
+        self.assertTrue(approval["approved_provenance_revision"].startswith("sha256:"))
+        self.assertNotEqual(
+            approval["candidate_provenance_revision"],
+            approval["approved_provenance_revision"],
+        )
 
         self.complete_tasks(root)
         status = self.run_cli(root, "status", "account-lock")
@@ -220,6 +251,243 @@ Both acceptance criteria passed in the account lock contract test.
         self.assertIn("approved:revision_mismatch", status.stdout)
         self.assertEqual(validation.returncode, 1)
         self.assertIn("承認後にcc-sdd Specの意味内容が変更", validation.stderr)
+
+    def test_claim_provenance_change_after_approval_is_rejected(self) -> None:
+        root = self.make_project()
+        self.approve(root)
+        provenance_path = root / ".aidev/change-control/account-lock/provenance.json"
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        provenance["claims"][0]["origin"]["type"] = "reconstructed"
+        provenance_path.write_text(
+            json.dumps(provenance, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        result = self.run_cli(root, "validate", "account-lock")
+        status = self.run_cli(root, "status", "account-lock")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("承認後にClaim Provenanceが変更", result.stderr)
+        self.assertIn("approved:provenance_mismatch", status.stdout)
+
+    def test_provenance_edit_requires_revalidation_before_approval(self) -> None:
+        root = self.make_project()
+        validated = self.run_cli(root, "validate", "account-lock")
+        self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+        provenance_path = root / ".aidev/change-control/account-lock/provenance.json"
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        provenance["claims"][0]["origin"]["type"] = "reconstructed"
+        provenance_path.write_text(
+            json.dumps(provenance, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        rejected = self.run_cli(
+            root, "approve", "account-lock", "--by", "project-owner"
+        )
+        revalidated = self.run_cli(root, "validate", "account-lock")
+        approved = self.run_cli(
+            root, "approve", "account-lock", "--by", "project-owner"
+        )
+
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("再度validate", rejected.stderr)
+        self.assertEqual(revalidated.returncode, 0, revalidated.stdout + revalidated.stderr)
+        self.assertEqual(approved.returncode, 0, approved.stdout + approved.stderr)
+
+    def test_v02_approval_can_be_migrated_to_claim_provenance(self) -> None:
+        root = self.make_project()
+        self.approve(root)
+        approval_path = root / ".aidev/change-control/account-lock/approval.json"
+        approval = json.loads(approval_path.read_text(encoding="utf-8"))
+        approval.pop("approved_provenance_revision")
+        approval.pop("candidate_provenance_revision")
+        approval.pop("provenance")
+        approval_path.write_text(json.dumps(approval, indent=2) + "\n", encoding="utf-8")
+        (root / ".aidev/change-control/account-lock/provenance.json").unlink()
+
+        migrated = self.run_cli(root, "validate", "account-lock")
+
+        self.assertEqual(migrated.returncode, 0, migrated.stdout + migrated.stderr)
+        self.assertIn("ready_for_approval", migrated.stdout)
+        migrated_approval = json.loads(approval_path.read_text(encoding="utf-8"))
+        self.assertIn("candidate_provenance_revision", migrated_approval)
+        self.assertTrue(
+            (root / ".aidev/change-control/account-lock/provenance.json").is_file()
+        )
+
+    def test_attest_and_verify_unversioned_change_packet(self) -> None:
+        root = self.make_project()
+        self.close(root)
+
+        rejected = self.run_cli(root, "attest", "account-lock")
+        attested = self.run_cli(
+            root, "attest", "account-lock", "--allow-unversioned"
+        )
+        verified = self.run_cli(root, "verify-attestation", "account-lock")
+
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("Git revisionが必要", rejected.stderr)
+        self.assertEqual(attested.returncode, 0, attested.stdout + attested.stderr)
+        self.assertIn("Git revisionを固定できない", attested.stderr)
+        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        manifest_path = root / ".aidev/changes/account-lock/manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["status"], "unversioned")
+        self.assertEqual(manifest["source"]["kind"], "unversioned")
+        self.assertEqual([claim["id"] for claim in manifest["claims"]], ["1.1", "1.2"])
+        included = {entry["path"] for entry in manifest["files"]}
+        self.assertIn("tests/account_lock_test.py", included)
+        self.assertIn(
+            ".aidev/change-control/account-lock/provenance.json", included
+        )
+
+    def test_verify_attestation_rejects_evidence_tampering(self) -> None:
+        root = self.make_project()
+        self.close(root)
+        attested = self.run_cli(
+            root, "attest", "account-lock", "--allow-unversioned"
+        )
+        self.assertEqual(attested.returncode, 0, attested.stdout + attested.stderr)
+        evidence = root / "tests/account_lock_test.py"
+        evidence.write_text("# Tampered after attestation.\n", encoding="utf-8")
+
+        result = self.run_cli(root, "verify-attestation", "account-lock")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("hashが一致しません：tests/account_lock_test.py", result.stderr)
+
+    def test_verify_attestation_rejects_manifest_tampering(self) -> None:
+        root = self.make_project()
+        self.close(root)
+        attested = self.run_cli(
+            root, "attest", "account-lock", "--allow-unversioned"
+        )
+        self.assertEqual(attested.returncode, 0, attested.stdout + attested.stderr)
+        manifest_path = root / ".aidev/changes/account-lock/manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["status"] = "forged"
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+        result = self.run_cli(root, "verify-attestation", "account-lock")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("attestation_digestが一致しません", result.stderr)
+
+    def test_external_evidence_is_explicitly_unpinned(self) -> None:
+        root = self.make_project()
+        self.approve(root)
+        self.complete_tasks(root)
+        self.write_verification(root)
+        record = root / ".aidev/verification/account-lock/VERIFY-001.md"
+        record.write_text(
+            record.read_text(encoding="utf-8").replace(
+                "tests/account_lock_test.py", "https://ci.example/runs/123"
+            ),
+            encoding="utf-8",
+        )
+        closed = self.run_cli(root, "close", "account-lock")
+        self.assertEqual(closed.returncode, 0, closed.stdout + closed.stderr)
+
+        result = self.run_cli(
+            root, "attest", "account-lock", "--allow-unversioned"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("外部evidence", result.stderr)
+        manifest = json.loads(
+            (root / ".aidev/changes/account-lock/manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            manifest["status"], "unversioned_with_external_references"
+        )
+        self.assertEqual(
+            manifest["external_references"], ["https://ci.example/runs/123"]
+        )
+
+    def test_git_attestation_binds_verified_revision(self) -> None:
+        root = self.make_project()
+        self.approve(root)
+        self.complete_tasks(root)
+        self.write_verification(root)
+        self.assertEqual(self.run_git(root, "init").returncode, 0)
+        self.assertEqual(
+            self.run_git(root, "config", "user.email", "test@example.com").returncode,
+            0,
+        )
+        self.assertEqual(
+            self.run_git(root, "config", "user.name", "AIDev Test").returncode,
+            0,
+        )
+        self.assertEqual(self.run_git(root, "add", ".").returncode, 0)
+        committed = self.run_git(root, "commit", "-m", "verified implementation")
+        self.assertEqual(committed.returncode, 0, committed.stdout + committed.stderr)
+        revision = self.run_git(root, "rev-parse", "HEAD").stdout.strip()
+        record = root / ".aidev/verification/account-lock/VERIFY-001.md"
+        record.write_text(
+            record.read_text(encoding="utf-8").replace("abc123", revision),
+            encoding="utf-8",
+        )
+        closed = self.run_cli(root, "close", "account-lock")
+        self.assertEqual(closed.returncode, 0, closed.stdout + closed.stderr)
+
+        result = self.run_cli(root, "attest", "account-lock")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        manifest = json.loads(
+            (root / ".aidev/changes/account-lock/manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(manifest["source"]["kind"], "git")
+        self.assertEqual(manifest["source"]["revision"], revision)
+        self.assertEqual(manifest["source"]["repository_revision"], revision)
+        self.assertEqual(self.run_git(root, "add", ".").returncode, 0)
+        packet_commit = self.run_git(root, "commit", "-m", "record change packet")
+        self.assertEqual(
+            packet_commit.returncode, 0, packet_commit.stdout + packet_commit.stderr
+        )
+        verified = self.run_cli(root, "verify-attestation", "account-lock")
+        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        self.write(root, "src/changed_after_packet.py", "changed = True\n")
+        self.run_git(root, "add", ".")
+        changed = self.run_git(root, "commit", "-m", "change after packet")
+        self.assertEqual(changed.returncode, 0, changed.stdout + changed.stderr)
+        rejected = self.run_cli(root, "verify-attestation", "account-lock")
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("Change Packet生成後に収録外の変更", rejected.stderr)
+        self.assertIn("src/changed_after_packet.py", rejected.stderr)
+
+    def test_git_attestation_rejects_changes_after_verified_revision(self) -> None:
+        root = self.make_project()
+        self.approve(root)
+        self.complete_tasks(root)
+        self.write_verification(root)
+        self.assertEqual(self.run_git(root, "init").returncode, 0)
+        self.run_git(root, "config", "user.email", "test@example.com")
+        self.run_git(root, "config", "user.name", "AIDev Test")
+        self.run_git(root, "add", ".")
+        self.run_git(root, "commit", "-m", "verified implementation")
+        revision = self.run_git(root, "rev-parse", "HEAD").stdout.strip()
+        record = root / ".aidev/verification/account-lock/VERIFY-001.md"
+        record.write_text(
+            record.read_text(encoding="utf-8").replace("abc123", revision),
+            encoding="utf-8",
+        )
+        self.write(root, "src/changed_after_verification.py", "changed = True\n")
+        self.run_git(root, "add", ".")
+        changed = self.run_git(root, "commit", "-m", "change after verification")
+        self.assertEqual(changed.returncode, 0, changed.stdout + changed.stderr)
+        closed = self.run_cli(root, "close", "account-lock")
+        self.assertEqual(closed.returncode, 0, closed.stdout + closed.stderr)
+
+        result = self.run_cli(root, "attest", "account-lock")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("検証対象revision以降に実装が変更", result.stderr)
+        self.assertIn("src/changed_after_verification.py", result.stderr)
 
     def test_validate_rejects_missing_artifact_and_placeholder(self) -> None:
         root = self.make_project()
