@@ -1,8 +1,17 @@
-# AIDev SDD RC4.1設計ログ
+# AIDev SDD設計ログ
 
 成功したデモを証明と勘違いしないように、決定事項と未検証の前提を分けて記録します。
 
 ## 決定事項
+
+- v0.2はcc-sddを仕様作成・設計・タスク分解・実装の実行エンジンとし、AIDev SDDをChange Controlレイヤーへ再定義する。
+- cc-sddはフォークせず、`.kiro/specs/<feature>/`を読むAdapterで連携する。
+- cc-sddの`requirements.md`、`design.md`、`tasks.md`を正本とし、独自Feature Change Specへ複製しない。
+- 承認revisionでは実装進捗のcheckbox状態だけを正規化し、タスク本文、境界、依存関係の変更は検出する。
+- cc-sddの`spec.json`は可変の実行メタデータとしてvalidateするが、承認revisionには含めない。
+- v0.2 MVPは単一Specの`validate`、`approve`、`close`に限定する。
+- Closureには全Acceptance Criteriaを覆う完了・成功済みVerification Recordを必須とする。
+- v0.1 Feature Changeフローは移行互換として残し、v0.2の主要経路にはしない。
 
 - RC4は、要件整理からClosureまでのmediumリスク挙動変更を1つ扱う。low/highは説明のみで未検証とする。
 - Feature Change Specを変更契約の正本にする。Work Itemに最小計画を持たせ、Closureへ実際の結果を記録する。
@@ -69,6 +78,9 @@
 - 日本語化によって理解しやすくなり、Skillの発見・実行が壊れないことを確認する。
 
 ## 変更履歴
+
+- `0.3.0-rc.1`：Acceptance Criteria単位のClaim Provenance、証拠ファイルhash、Git revision整合性、Change Packetの`attest`と`verify-attestation`を追加。
+- `0.2.0-rc.1`：cc-sdd単一Spec Adapter、revision承認、証拠ベースClosure、QuickstartとArchitectureを追加。
 
 - `0.1.0-rc.1`：実プロジェクト検証用の最初の固定契約。
 - `0.1.0-rc.2`：人間向け文章を日本語化し、導入実験で不足した配布対象と既知のdoctor制約を明記。

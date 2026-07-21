@@ -312,6 +312,8 @@ def install(source: Path, target: Path) -> None:
         )
 
     for relative in (
+        ".aidev/change-control",
+        ".aidev/changes",
         ".aidev/specs",
         ".aidev/work-items",
         ".aidev/closures",

@@ -10,6 +10,9 @@ decision_makers:
   - project-owner
 
 paths:
+  cc_sdd_specs: .kiro/specs
+  change_controls: .aidev/change-control
+  change_packets: .aidev/changes
   specs: .aidev/specs
   work_items: .aidev/work-items
   closures: .aidev/closures
@@ -17,6 +20,9 @@ paths:
   learning_candidates: .aidev/learning-candidates
   tests:
     - tests
+
+cc_sdd:
+  default_specification_basis: hybrid
 
 machine_checks:
   - replace-with-project-command
